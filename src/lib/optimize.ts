@@ -1,27 +1,27 @@
-import { baseStat, MAIN_VALUE, SLOTS, SUB_VALUE, type Disc } from '../data/master';
+import { MAIN_VALUE, MAX_PRIORITY, SLOTS, SUB_VALUE, type Disc } from '../data/master';
 
 export interface SetRequest { set: string; n: number }
-/** 自動セットの条件 */
-export interface Condition { req: SetRequest[]; main: string; subs: string[] }
+/** 自動セットの条件。priorities は優先度1から順に並べる */
+export interface Condition { req: SetRequest[]; priorities: string[] }
 
-export const isPriority = (stat: string, cond?: Condition) =>
-  !!cond && (baseStat(stat) === cond.main || cond.subs.includes(baseStat(stat)));
+export const isPriority = (stat: string, cond?: Condition) => !!cond && cond.priorities.includes(stat);
 
-/** 優先ステータスの重み(メイン1、サブ0.5) */
-function weight(stat: string, cond: Condition) {
-  const base = baseStat(stat);
-  const w = base === cond.main ? 1 : cond.subs.includes(base) ? 0.5 : 0;
-  // 実数値は割合より伸びが小さいため割り引く
-  return w * (['攻撃力', '防御力', 'HP'].includes(stat) ? 0.4 : 1);
+/** ディスクの評価値。優先度1から順の上昇量と、最後に合計ヒット数を並べたもの */
+type Score = number[];
+
+function score(disc: Disc, cond: Condition): Score {
+  // 小数の誤差で優劣が変わらないよう、10倍して整数で扱う
+  const amount = (stat: string) => Math.round(10 * (
+    (disc.main === stat ? MAIN_VALUE[stat] : 0)
+    + disc.subs.reduce((t, s) => t + (s.stat === stat ? s.hits * SUB_VALUE[stat] : 0), 0)));
+  // 優先ステータスがすべて同じときは合計ヒット数が多い方を選ぶ
+  return [...cond.priorities.map(amount), disc.subs.reduce((t, s) => t + s.hits, 0)];
 }
 
-function score(disc: Disc, cond: Condition) {
-  // メインステータスはサブ何ヒット分かに換算して比べる(1〜3番は固定なので対象外)
-  const perHit = SUB_VALUE[disc.main];
-  const mainHits = disc.slot > 3 && perHit ? MAIN_VALUE[disc.main] / perHit : 0;
-  // 同点のときは合計ヒット数が多い方を選ぶ
-  return weight(disc.main, cond) * mainHits
-    + disc.subs.reduce((t, s) => t + s.hits * (weight(s.stat, cond) + 0.001), 0);
+/** 優先度の高い順に比べ、aが優れていれば正の値を返す */
+function compare(a: Score, b: Score) {
+  const i = a.findIndex((v, j) => v !== b[j]);
+  return i < 0 ? 0 : a[i] - b[i];
 }
 
 /**
@@ -33,23 +33,23 @@ export function optimize(discs: Disc[], cond: Condition): (Disc | null)[] | null
   const candidates = SLOTS.map((slot) => {
     const list = discs.filter((d) => d.slot === slot)
       .map((disc) => ({ disc, value: score(disc, cond) }))
-      .sort((a, b) => b.value - a.value);
+      .sort((a, b) => compare(b.value, a.value));
     const picks = [...cond.req.map((r) => list.find((x) => x.disc.set === r.set)), list[0]];
     return [...new Set(picks.filter((x) => x !== undefined))];
   });
 
-  let best: { total: number; discs: (Disc | null)[] } | null = null;
+  let best: { total: Score; discs: (Disc | null)[] } | null = null;
   // 候補の組み合わせを全探索する(最大でも4の6乗通り)
-  const search = (i: number, chosen: (Disc | null)[], total: number) => {
+  const search = (i: number, chosen: (Disc | null)[], total: Score) => {
     if (i === SLOTS.length) {
       const ok = cond.req.every((r) => chosen.filter((d) => d?.set === r.set).length >= r.n);
-      if (ok && (!best || total > best.total)) best = { total, discs: chosen };
+      if (ok && (!best || compare(total, best.total) > 0)) best = { total, discs: chosen };
       return;
     }
     if (!candidates[i].length) search(i + 1, [...chosen, null], total);
-    for (const c of candidates[i]) search(i + 1, [...chosen, c.disc], total + c.value);
+    for (const c of candidates[i]) search(i + 1, [...chosen, c.disc], total.map((v, j) => v + c.value[j]));
   };
-  search(0, [], 0);
+  search(0, [], [...cond.priorities, ''].map(() => 0));
   return (best as { discs: (Disc | null)[] } | null)?.discs ?? null;
 }
 
@@ -66,4 +66,10 @@ export function normalizeRequests(rows: SetRequest[]): SetRequest[] {
   }
   while (kept.length < 3) kept.push({ set: '', n: kept.length ? 2 : 4 });
   return kept;
+}
+
+/** 優先ステータスの空欄を詰め、優先度1から順に並ぶようにする */
+export function normalizePriorities(values: string[]): string[] {
+  const kept = values.filter(Boolean);
+  return Array.from({ length: MAX_PRIORITY }, (_, i) => kept[i] ?? '');
 }

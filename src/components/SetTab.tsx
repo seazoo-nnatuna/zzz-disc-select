@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { baseStat, formatStat, MAIN_VALUE, PRIORITY, setOf, SETS, SUB_VALUE, type Disc, type Slot } from '../data/master';
-import { isPriority, normalizeRequests, optimize, type Condition, type SetRequest } from '../lib/optimize';
+import { formatStat, MAIN_VALUE, PRIORITY, setOf, SETS, SUB_VALUE, type Disc, type Slot } from '../data/master';
+import { isPriority, normalizePriorities, normalizeRequests, optimize, type Condition, type SetRequest } from '../lib/optimize';
 import { DiscCard, Ring } from './Disc';
 import { Select, SelectField, toOptions } from './Select';
 
@@ -14,12 +14,11 @@ interface Result {
 /** 「ディスクセット」タブ:条件に合う最良の6枚を提案する */
 export function SetTab({ discs }: { discs: Disc[] }) {
   const [req, setReq] = useState<SetRequest[]>(() => normalizeRequests([]));
-  const [main, setMain] = useState('');
-  const [subs, setSubs] = useState(['', '', '', '']);
+  const [priorities, setPriorities] = useState<string[]>(() => normalizePriorities([]));
   const [slot, setSlot] = useState<Slot>(1);
   const [lastResult, setResult] = useState<Result | null>(null);
 
-  const cond: Condition = { req: req.filter((r) => r.set), main, subs: subs.filter(Boolean) };
+  const cond: Condition = { req: req.filter((r) => r.set), priorities: priorities.filter(Boolean) };
   const canRun = cond.req.length > 0;
 
   // 提案中のディスクが削除されたら、提案を取り消す
@@ -30,11 +29,9 @@ export function SetTab({ discs }: { discs: Disc[] }) {
 
   const changeReq = (i: number, patch: Partial<SetRequest>) =>
     setReq(normalizeRequests(req.map((r, j) => (j === i ? { ...r, ...patch } : r))));
-  const changeMain = (value: string) => {
-    setMain(value);
-    // メインと同じステータスはサブから外す
-    setSubs(subs.map((s) => (s === value ? '' : s)));
-  };
+  // 途中の優先度を未選択に戻したら、後ろの優先度を繰り上げる
+  const changePriority = (i: number, value: string) =>
+    setPriorities(normalizePriorities(priorities.map((p, j) => (j === i ? value : p))));
   const run = () => setResult({ cond, discs: optimize(discs, cond), known: new Set(discs.map((d) => d.id)) });
 
   const chosen = result?.discs ?? null;
@@ -48,13 +45,11 @@ export function SetTab({ discs }: { discs: Disc[] }) {
         <RequestRows req={req} discs={discs} onChange={changeReq} />
         <h3>優先ステータス</h3>
         <div className="stack">
-          <SelectField label="優先メインステータス" caption="メイン" value={main} onChange={changeMain}
-            options={[{ value: '', label: '選択してください' }, ...toOptions(PRIORITY)]} />
-          {subs.map((value, i) => (
-            <SelectField key={i} label={`優先サブステータス${i + 1}`} caption={`サブ${i + 1}`} value={value}
-              onChange={(v) => setSubs(subs.map((s, j) => (j === i ? v : s)))}
-              options={[{ value: '', label: '選択なし' },
-                ...toOptions(PRIORITY.filter((p) => p === value || (p !== main && !subs.includes(p))))]} />
+          {priorities.map((value, i) => (
+            <SelectField key={i} label={`優先度${i + 1}`} value={value}
+              disabled={i > 0 && !priorities[i - 1]} onChange={(v) => changePriority(i, v)}
+              options={[{ value: '', label: '未選択' },
+                ...toOptions(PRIORITY.filter((p) => p === value || !priorities.includes(p)))]} />
           ))}
           <button type="button" className="primary" disabled={!canRun} onClick={run}>自動セット</button>
           {!canRun && <p className="note">セットするディスクを選ぶと押せます。</p>}
@@ -129,7 +124,7 @@ function RequestRows({ req, discs, onChange }: {
 const countPriorityHits = (discs: (Disc | null)[], cond: Condition) =>
   discs.flatMap((d) => d?.subs ?? []).filter((s) => isPriority(s.stat, cond)).reduce((t, s) => t + s.hits, 0);
 
-/** ディスク6枚の合計ステータス。優先ステータスを上に並べる */
+/** ディスク6枚の合計ステータス。優先ステータスを優先度の順で上に並べる */
 function Totals({ discs, cond }: { discs: (Disc | null)[]; cond: Condition }) {
   const sum = new Map<string, number>();
   const add = (stat: string, value: number) => sum.set(stat, (sum.get(stat) ?? 0) + value);
@@ -138,7 +133,10 @@ function Totals({ discs, cond }: { discs: (Disc | null)[]; cond: Condition }) {
     add(d.main, MAIN_VALUE[d.main]);
     d.subs.forEach((s) => add(s.stat, s.hits * SUB_VALUE[s.stat]));
   }
-  const rank = (stat: string) => (baseStat(stat) === cond.main ? 0 : isPriority(stat, cond) ? 1 : 2);
+  const rank = (stat: string) => {
+    const i = cond.priorities.indexOf(stat);
+    return i < 0 ? cond.priorities.length : i;
+  };
   return (
     <>
       <dl className="totals">

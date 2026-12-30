@@ -61,10 +61,11 @@ export const MAIN_VALUE: Record<string, number> = {
 
 /** 部位ごとに選べるメインステータス(1〜3番は固定) */
 const RATIO = ['攻撃力(割合)', '防御力(割合)', 'HP(割合)'];
+const ELEMENT_DAMAGE = ['物理', '炎', '氷', '電気', 'エーテル', '風'].map((e) => e + '属性ダメージボーナス');
 export const MAIN_BY_SLOT: Record<Slot, string[]> = {
   1: ['HP'], 2: ['攻撃力'], 3: ['防御力'],
   4: [...RATIO, '会心率', '会心ダメージ', '異常マスタリー'],
-  5: [...RATIO, '貫通率', ...['物理', '炎', '氷', '電気', 'エーテル', '風'].map(e => e + '属性ダメージボーナス')],
+  5: [...RATIO, '貫通率', ...ELEMENT_DAMAGE],
   6: [...RATIO, '異常掌握', '衝撃力', 'エネルギー自動回復'],
 };
 
@@ -75,14 +76,16 @@ export const SUB_VALUE: Record<string, number> = {
 };
 
 /** 優先ステータスの選択肢 */
-export const PRIORITY = ['会心ダメージ', '会心率', '攻撃力', '防御力', 'HP', '異常マスタリー'];
+export const PRIORITY = [
+  '会心ダメージ', '会心率', '貫通率', ...RATIO, '異常掌握', '異常マスタリー', '衝撃力', 'エネルギー自動回復',
+  ...ELEMENT_DAMAGE,
+];
+/** 優先ステータスを選べる数 */
+export const MAX_PRIORITY = 6;
 
 // 初期4枠+強化5回なので、1枚の合計は9ヒット、1枠は6ヒットが上限
 export const MAX_HITS = 9;
 export const MAX_HITS_ONE = 6;
-
-/** 「攻撃力(割合)」と「攻撃力」を同じ種類として扱うための名前 */
-export const baseStat = (stat: string) => stat.replace('(割合)', '');
 
 const FLAT_STATS = ['HP', '攻撃力', '防御力', '貫通値', '異常マスタリー'];
 export const formatStat = (stat: string, value: number) =>
