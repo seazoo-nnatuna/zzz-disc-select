@@ -1,0 +1,8 @@
+node_modules
+dist
+.env
+.env.*
+!.env.example
+# 仕様書の共有リンクと、手元だけの設定は公開しない
+CLAUDE.md
+.claude

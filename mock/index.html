@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ゼンレスゾーンゼロ 自動ディスクセットツール</title>
+<style>
+/* ===== 共通の色と基本設定 ===== */
+:root {
+  --bg: #0b0b0c; --panel: #17171a; --field: #222226; --line: #36363c;
+  --text: #f4f4f0; --sub: #aaaab0; --accent: #ffd60a; --on-accent: #14120a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--text); font-size: 15px; line-height: 1.6;
+  font-family: "Hiragino Sans", "BIZ UDPGothic", "Yu Gothic UI", "Noto Sans JP", sans-serif;
+}
+h1, h2, h3, p, dl, dd, ul { margin: 0; padding: 0; }
+button, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 0 24px; }
+
+/* ===== ヘッダーとタブ ===== */
+header.top { border-bottom: 3px solid var(--accent); }
+header.top .wrap { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 32px; padding-top: 20px; }
+h1 { font-size: 19px; font-weight: 800; padding-bottom: 12px; }
+.tabs { display: flex; gap: 4px; }
+.tabs button {
+  border: 0; background: var(--panel); color: var(--sub); font-weight: 800; font-size: 16px;
+  padding: 12px 28px; border-radius: 14px 14px 0 0;
+}
+.tabs button:hover { color: var(--text); }
+.tabs button[aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
+main.wrap { padding-block: 24px 64px; }
+
+/* ===== パネルと入力部品 ===== */
+.panel { background: var(--panel); border-radius: 18px; padding: 20px; min-width: 0; }
+h2 { font-size: 17px; font-weight: 800; margin-bottom: 14px; }
+h3 { font-size: 14px; font-weight: 700; margin: 20px 0 8px; }
+.field { display: block; min-width: 0; }
+.field > span { display: block; font-size: 13px; color: var(--sub); margin-bottom: 4px; }
+select {
+  width: 100%; min-height: 42px; padding: 6px 10px; background: var(--field);
+  border: 1px solid var(--line); border-radius: 10px; text-overflow: ellipsis;
+}
+select:hover:not(:disabled) { border-color: var(--accent); }
+select:disabled { color: #85858c; background: #1b1b1e; cursor: not-allowed; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) 74px; gap: 8px; margin-bottom: 8px; }
+.stack > * + * { margin-top: 12px; }
+.primary {
+  width: 100%; min-height: 50px; border: 0; border-radius: 25px; padding: 0 28px;
+  background: var(--accent); color: var(--on-accent); font-weight: 800; font-size: 17px; white-space: nowrap;
+}
+.primary:hover:not(:disabled) { background: #ffe55c; }
+.primary:disabled { background: #2c2c31; color: #8d8d94; cursor: not-allowed; }
+.note { font-size: 13px; color: var(--sub); }
+.warn { border: 1px solid var(--accent); border-radius: 10px; padding: 8px 12px; margin-bottom: 14px; font-size: 14px; }
+.empty { border: 1px dashed var(--line); border-radius: 14px; padding: 40px 20px; text-align: center; color: var(--sub); }
+
+/* ===== ディスクの絵(レコード盤風) ===== */
+.disc {
+  --c: #555; flex: none; width: 52px; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center;
+  background:
+    radial-gradient(circle, var(--c) 0 36%, #000 37% 40%, transparent 41%),
+    conic-gradient(from 30deg, #0000 0 8%, #ffffff2e 14%, #0000 21% 58%, #ffffff2e 64%, #0000 71%),
+    repeating-radial-gradient(circle, #29292e 0 2px, #101012 2px 4px);
+  border: 2px solid var(--c); color: #0b0b0c; font-weight: 900; font-size: 15px; line-height: 1;
+}
+.disc.none { background: none; border: 2px dashed #55555c; color: var(--sub); }
+
+/* ===== ディスクカード ===== */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: 12px; }
+.card { background: var(--field); border-radius: 14px; padding: 14px; min-width: 0; }
+.card.new { background: #35300f; }
+.head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.head b { display: block; font-size: 14px; line-height: 1.35; }
+.main-stat { font-size: 14px; }
+.stats { list-style: none; font-size: 13px; }
+.stats li { display: grid; grid-template-columns: 1fr auto 46px; gap: 8px; padding: 2px 0; color: var(--sub); }
+.stats li span:nth-child(n+2) { text-align: right; font-variant-numeric: tabular-nums; }
+.hit { color: var(--accent) !important; font-weight: 700; }
+
+/* ===== 合計ステータス ===== */
+.totals { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0 24px; }
+.totals div { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--line); padding: 6px 0; font-size: 14px; }
+.totals dd { font-weight: 700; font-variant-numeric: tabular-nums; }
+.effects { list-style: none; font-size: 14px; margin-bottom: 14px; }
+.effects b { color: var(--accent); }
+
+/* ===== 画面の配置(円形盤面) ===== */
+.board { display: grid; grid-template-columns: 360px minmax(320px, 1fr) 300px; gap: 20px; align-items: start; }
+.ring { position: relative; width: 100%; max-width: 480px; aspect-ratio: 1; margin: 0 auto; }
+.ring::before { content: ""; position: absolute; inset: 14%; border: 2px solid var(--line); border-radius: 50%; }
+.ring button {
+  position: absolute; width: 27%; aspect-ratio: 1; transform: translate(-50%, -50%);
+  padding: 0; border: 0; border-radius: 50%; background: var(--bg);
+}
+.ring .disc { width: 100%; font-size: 22px; border-width: 3px; }
+.ring button:hover { box-shadow: 0 0 0 4px #ffffff33; }
+.ring button[aria-pressed="true"] { box-shadow: 0 0 0 4px var(--bg), 0 0 0 8px var(--accent); }
+.ring .center { position: absolute; inset: 34%; display: grid; place-content: center; text-align: center; font-size: 13px; color: var(--sub); }
+.ring .center strong { display: block; font-size: 34px; line-height: 1.2; color: var(--accent); }
+.board .wide { grid-column: 1 / -1; }
+.board.add { grid-template-columns: minmax(300px, 1fr) minmax(0, 1.2fr); }
+
+/* ===== 「ディスク削除」タブと確認モーダル ===== */
+.pick { display: block; position: relative; cursor: pointer; border: 2px solid transparent; }
+.pick:hover { border-color: var(--line); }
+.pick:has(:checked) { border-color: var(--accent); }
+.pick:has(:focus-visible) { outline: 3px solid #fff; outline-offset: 2px; }
+.pick input { position: absolute; top: 12px; right: 12px; width: 22px; height: 22px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.pick .head { padding-right: 30px; }
+.delbar {
+  position: sticky; bottom: 0; display: flex; align-items: center; justify-content: flex-end; gap: 20px;
+  margin: 20px -20px -20px; padding: 14px 20px; background: var(--panel); border-top: 1px solid var(--line); border-radius: 0 0 18px 18px;
+}
+.delbar .primary { width: auto; min-width: 200px; }
+dialog {
+  width: min(560px, calc(100% - 28px)); max-height: calc(100dvh - 48px); padding: 0; border: 0; border-radius: 18px;
+  background: var(--panel); color: var(--text); overflow: hidden;
+}
+dialog::backdrop { background: #000000b8; }
+.modal { display: flex; flex-direction: column; max-height: calc(100dvh - 48px); padding: 20px; }
+.modal ul { list-style: none; overflow-y: auto; min-height: 0; }
+.modal li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.modal li b, .modal li small { display: block; }
+.modal li small { font-size: 13px; color: var(--sub); }
+.modal-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+.secondary { min-height: 50px; border: 2px solid #77777f; border-radius: 25px; background: transparent; font-weight: 800; font-size: 17px; }
+.secondary:hover { border-color: var(--text); }
+
+/* ===== 保存・削除完了の通知 ===== */
+#toast {
+  position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px);
+  background: var(--accent); color: var(--on-accent); font-weight: 700; padding: 10px 22px; border-radius: 22px;
+}
+#toast:empty { display: none; }
+
+/* ===== 画面幅が狭いとき ===== */
+@media (max-width: 1080px) {
+  .board { grid-template-columns: 360px minmax(0, 1fr); }
+  .board > .side { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
+  .wrap { padding-inline: 14px; }
+  header.top .wrap { display: block; }
+  .tabs button { flex: 1; padding-inline: 4px; font-size: 14px; }
+  .delbar { margin: 16px -16px -16px; padding: 12px 16px; gap: 12px; justify-content: space-between; }
+  .delbar .primary { min-width: 150px; }
+  select { font-size: 16px; min-height: 46px; }
+  .panel { padding: 16px; }
+  .board, .board.add { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <h1>ゼンレスゾーンゼロ 自動ディスクセットツール</h1>
+    <div class="tabs" role="tablist" id="tabs"></div>
+  </div>
+</header>
+<main class="wrap" id="app" role="tabpanel"></main>
+<dialog id="confirm" aria-labelledby="confirm-title"></dialog>
+<div id="toast" role="status"></div>
+
+<script>
+// ===== 内部データ:ディスクセット [名前, 2セット効果, 表示色] =====
+const SETS = [
+  ['ウッドペッカー・エレクトロ', '会心率+8%', '#ff7a45'],
+  ['折枝の刀歌', '会心ダメージ+16%', '#8fd3ff'],
+  ['ホルモン・パンク', '攻撃力+10%', '#ff5c8a'],
+  ['パファー・エレクトロ', '貫通率+8%', '#c792ff'],
+  ['フリーダム・ブルース', '異常マスタリー+30', '#5aa9ff'],
+  ['ケイオス・ジャズ', '異常マスタリー+30', '#3fd9b0'],
+  ['極地のヘヴィメタル', '氷属性ダメージ+10%', '#a8ecff'],
+  ['炎獄のヘヴィメタル', '炎属性ダメージ+10%', '#ff6a3d'],
+  ['霹靂のヘヴィメタル', '電気属性ダメージ+10%', '#7c9bff'],
+  ['混沌のヘヴィメタル', 'エーテル属性ダメージ+10%', '#ff6fc4'],
+  ['獣牙のヘヴィメタル', '物理属性ダメージ+10%', '#e5b45a'],
+  ['スイング・ジャズ', 'エネルギー自動回復+20%', '#8be36b'],
+  ['ショックスター・ディスコ', '衝撃力+6%', '#ffb02e'],
+  ['ソウル・ロック', '防御力+16%', '#c9a27a'],
+  ['プロト・パンク', 'シールド生成量+15%', '#9fb4c0'],
+  ['静寂のアストラ', '攻撃力+10%', '#f3a6ff'],
+  ['シャドウハーモニー', '追加攻撃とダッシュ攻撃の与ダメージ+15%', '#8d86ff'],
+  ['「パエトーン」の歌', '異常掌握+8%', '#5fe0e0'],
+  ['雲嶽は我に似たり', 'HP+10%', '#d8c690'],
+  ['大山を統べる者', '攻撃の与えるブレイク値+6%', '#e08a5a'],
+  ['暁に咲く花', '通常攻撃の与ダメージ+15%', '#ff9d9d'],
+  ['月光騎士の讃歌', 'エネルギー自動回復+20%', '#c4d0ff'],
+  ['純白の行歌', '物理属性ダメージ+10%', '#e8e8e8'],
+  ['流光のアリア', 'エーテル属性ダメージ+10%', '#ffa3dc'],
+  ['雪うさぎワンダーランド', 'HP+10%', '#cfeaff'],
+  ['獄中の手記', '氷属性ダメージ+10%', '#86b8d6'],
+  ['風鳴りのサロン', '風属性ダメージ+10%', '#8fe8c0'],
+  ['夜明けの紀行', 'エーテル属性ダメージ+10%', '#ffc27a'],
+  ['契る翼の運命', '異常マスタリー+30', '#b9a5ff'],
+  ['棘まとう薔薇', '防御力+16%', '#f06a7e'],
+  ['星の碑', '防御力+16%', '#b7bfd9'],
+  ['紅き翼の夜想曲', 'エネルギー自動回復+20%', '#e85a5a'],
+].map(([name, effect, color]) => ({ name, effect, color }));
+const setOf = name => SETS.find(s => s.name === name);
+
+// メインステータスの最大値(S級・Lv15)
+const MAIN_VALUE = {
+  'HP': 2200, '攻撃力': 316, '防御力': 184, '攻撃力(割合)': 30, '防御力(割合)': 48, 'HP(割合)': 30,
+  '会心率': 24, '会心ダメージ': 48, '異常マスタリー': 92, '異常掌握': 30, '衝撃力': 18, 'エネルギー自動回復': 60,
+  '物理属性ダメージボーナス': 30, '炎属性ダメージボーナス': 30, '氷属性ダメージボーナス': 30,
+  '電気属性ダメージボーナス': 30, 'エーテル属性ダメージボーナス': 30, '風属性ダメージボーナス': 30,
+};
+// 部位ごとに選べるメインステータス(仕様書どおり。1〜3番は固定)
+const RATIO = ['攻撃力(割合)', '防御力(割合)', 'HP(割合)'];
+const MAIN_BY_SLOT = {
+  1: ['HP'], 2: ['攻撃力'], 3: ['防御力'],
+  4: [...RATIO, '会心率', '会心ダメージ', '異常マスタリー'],
+  5: [...RATIO, ...['物理', '炎', '氷', '電気', 'エーテル', '風'].map(e => e + '属性ダメージボーナス')],
+  6: [...RATIO, '異常掌握', '衝撃力', 'エネルギー自動回復'],
+};
+// サブステータスの1ヒットあたりの上昇値(S級)
+const SUB_VALUE = {
+  '攻撃力(割合)': 3, '攻撃力': 19, '防御力(割合)': 4.8, '防御力': 15, 'HP(割合)': 3, 'HP': 112,
+  '会心ダメージ': 4.8, '会心率': 2.4, '貫通値': 9, '異常マスタリー': 9,
+};
+const PRIORITY = ['会心ダメージ', '会心率', '攻撃力', '防御力', 'HP', '異常マスタリー'];
+const SLOTS = [1, 2, 3, 4, 5, 6];
+// 初期4枠+強化5回なので、1枚の合計は9ヒット、1枠は6ヒットが上限
+const MAX_HITS = 9, MAX_HITS_ONE = 6;
+
+const base = stat => stat.replace('(割合)', '');
+const fmt = (stat, v) =>
+  ['HP', '攻撃力', '防御力', '貫通値', '異常マスタリー'].includes(stat)
+    ? String(Math.round(v)) : `${Math.round(v * 10) / 10}%`;
+
+// ===== 仮データ:所持ディスクを毎回同じ内容で生成する =====
+function makeSample() {
+  let seed = 20;
+  const rand = n => { seed = (seed * 16807) % 2147483647; return seed % n; };
+  const pool = Object.keys(SUB_VALUE);
+  return Array.from({ length: 60 }, (_, i) => {
+    const slot = i % 6 + 1;
+    const main = MAIN_BY_SLOT[slot][rand(MAIN_BY_SLOT[slot].length)];
+    const rest = pool.filter(s => s !== main);
+    const subs = [0, 1, 2, 3].map(() => ({ stat: rest.splice(rand(rest.length), 1)[0], hits: 1 }));
+    for (let k = 0; k < 4 + rand(2); k++) subs[rand(4)].hits++;
+    return { id: i + 1, set: SETS[Math.floor(i / 6) % 8].name, slot, main, subs };
+  });
+}
+
+// ===== 画面の状態 =====
+const newForm = () => ({ set: '', slot: '', main: '', subs: [0, 1, 2, 3].map(() => ({ stat: '', hits: 1 })) });
+const state = {
+  tab: ['#add', '#del'].includes(location.hash) ? location.hash.slice(1) : 'set',
+  discs: makeSample(),
+  req: [{ set: '', n: 4 }, { set: '', n: 2 }, { set: '', n: 2 }],
+  main: '', subs: ['', '', '', ''],
+  result: null, stale: false, slot: 1,
+  form: newForm(), lastId: null,
+  checked: new Set(), // 削除対象としてチェックしたディスクのid
+};
+
+// ===== 自動セットの計算 =====
+// 優先ステータスの重み(メイン1、サブ0.5は仮の値)
+function weight(stat, cond) {
+  const b = base(stat);
+  const w = b === cond.main ? 1 : cond.subs.includes(b) ? 0.5 : 0;
+  // 実数値は割合より伸びが小さいため割り引く
+  return w * (['攻撃力', '防御力', 'HP'].includes(stat) ? 0.4 : 1);
+}
+function score(disc, cond) {
+  // メインステータスはサブ何ヒット分かに換算して比べる
+  const mainHits = disc.slot > 3 && SUB_VALUE[disc.main] ? MAIN_VALUE[disc.main] / SUB_VALUE[disc.main] : 0;
+  // 同点のときは合計ヒット数が多い方を選ぶ
+  return weight(disc.main, cond) * mainHits
+    + disc.subs.reduce((t, s) => t + s.hits * (weight(s.stat, cond) + 0.001), 0);
+}
+function optimize() {
+  const cond = {
+    req: state.req.filter(r => r.set).map(r => ({ ...r })),
+    main: state.main, subs: state.subs.filter(Boolean),
+  };
+  // 部位ごとに「各指定セットの最良」と「全体の最良」を求め、組み合わせを全探索する
+  const best = SLOTS.map(slot => {
+    const list = state.discs.filter(d => d.slot === slot)
+      .map(d => ({ d, v: score(d, cond) })).sort((a, b) => b.v - a.v);
+    return [...cond.req.map(r => list.find(x => x.d.set === r.set)), list[0]];
+  });
+  let top = null;
+  (function pick(i, chosen, total) {
+    if (i === 6) {
+      const ok = cond.req.every(r => chosen.filter(d => d && d.set === r.set).length >= r.n);
+      if (ok && (!top || total > top.total)) top = { total, discs: chosen };
+      return;
+    }
+    for (const c of new Set(best[i])) if (c) pick(i + 1, [...chosen, c.d], total + c.v);
+    if (!best[i].some(Boolean)) pick(i + 1, [...chosen, null], total);
+  })(0, [], 0);
+  state.result = { cond, discs: top && top.discs };
+  state.stale = false;
+}
+
+// ===== 共通の部品 =====
+const opt = (value, label, selected, disabled) =>
+  `<option value="${value}"${selected ? ' selected' : ''}${disabled ? ' disabled' : ''}>${label}</option>`;
+const select = (id, label, options, disabled) =>
+  `<select id="${id}" aria-label="${label}"${disabled ? ' disabled' : ''}>${options}</select>`;
+const field = (label, control) => `<label class="field"><span>${label}</span>${control}</label>`;
+const discIcon = (set, slot) => set
+  ? `<span class="disc" style="--c:${setOf(set).color}">${slot}</span>`
+  : `<span class="disc none">${slot || '?'}</span>`;
+const isPriority = (stat, cond) => !!cond && (base(stat) === cond.main || cond.subs.includes(base(stat)));
+
+function card(d, cond, pick) {
+  const tag = pick ? 'label' : 'article';
+  return `<${tag} class="card${d.id === state.lastId ? ' new' : ''}${pick ? ' pick' : ''}">
+    ${pick ? `<input type="checkbox" id="del-${d.id}" aria-label="${d.set} ${slotLabel[d.slot]} ${d.main}"${state.checked.has(d.id) ? ' checked' : ''}>` : ''}
+    <div class="head">${discIcon(d.set, d.slot)}<div><b>${d.set}</b>
+      <span class="main-stat ${isPriority(d.main, cond) ? 'hit' : ''}">${d.main} ${fmt(d.main, MAIN_VALUE[d.main])}</span></div></div>
+    <ul class="stats">${d.subs.map(s => `<li class="${isPriority(s.stat, cond) ? 'hit' : ''}">
+      <span>${s.stat}</span><span>${fmt(s.stat, s.hits * SUB_VALUE[s.stat])}</span><span>${s.hits}ヒット</span></li>`).join('')}</ul>
+  </${tag}>`;
+}
+function ring(discs, center) {
+  // ゲーム内と同じく左上を1番とし、反時計回りに並べる
+  const angle = [240, 180, 120, 60, 0, 300];
+  return `<div class="ring">${SLOTS.map((n, i) => {
+    const r = angle[i] * Math.PI / 180, d = discs[i];
+    return `<button id="ring-${n}" data-ring="${n}" aria-pressed="${String(n) === String(state.tab === 'add' ? state.form.slot : state.slot)}"
+      aria-label="ディスク${n}${d ? ' ' + d.set : ''}" style="left:${50 + 36 * Math.cos(r)}%;top:${50 + 36 * Math.sin(r)}%">${discIcon(d && d.set, n)}</button>`;
+  }).join('')}<div class="center">${center}</div></div>`;
+}
+
+// ===== 「ディスクセット」タブの部品 =====
+function reqRows() {
+  let used = 0;
+  const rows = [];
+  state.req.forEach((r, i) => {
+    if (used > 4 || (i && !state.req[i - 1].set)) return;
+    const others = state.req.filter((_, j) => j !== i).map(x => x.set);
+    const limit = 6 - used;
+    rows.push(`<div class="row">
+      ${select(`req-set-${i}`, `セットするディスク${i + 1}`, opt('', i ? '指定なし' : 'ディスクを選択', !r.set)
+        + SETS.filter(s => !others.includes(s.name)).map(s =>
+          opt(s.name, `${s.name}(所持${state.discs.filter(d => d.set === s.name).length})`, s.name === r.set)).join(''))}
+      ${select(`req-n-${i}`, `枚数${i + 1}`, [2, 4].map(n => opt(n, `${n}枚`, n === r.n, n > limit)).join(''), !r.set)}
+    </div>`);
+    if (r.set) used += r.n;
+  });
+  return rows.join('');
+}
+const prioMain = () => field('メイン', select('prio-main', '優先メインステータス',
+  opt('', '選択してください', !state.main) + PRIORITY.map(p => opt(p, p, p === state.main)).join('')));
+const prioSubs = () => state.subs.map((v, i) => field(`サブ${i + 1}`, select(`prio-sub-${i}`, `優先サブステータス${i + 1}`,
+  opt('', '選択なし', !v) + PRIORITY.filter(p => p === v || (p !== state.main && !state.subs.includes(p)))
+    .map(p => opt(p, p, p === v)).join('')))).join('');
+const autoButton = () => `<button class="primary" id="auto"${state.req.some(r => r.set) ? '' : ' disabled'}>自動セット</button>`;
+const autoNote = () => state.req.some(r => r.set) ? '' : '<p class="note">セットするディスクを選ぶと押せます。</p>';
+
+const setConditions = () => `<h2>セット条件</h2><h3>セットするディスク</h3>${reqRows()}
+  <h3>優先ステータス</h3><div class="stack">${prioMain()}${prioSubs()}${autoButton()}${autoNote()}</div>`;
+
+const staleNote = () => state.stale ? '<p class="warn">条件が変わりました。「自動セット」を押すと提案を更新します。</p>' : '';
+// 提案が出せないときの表示。出せるときは空文字を返す
+function noResult() {
+  if (!state.result) return '<p class="empty">条件を選んで「自動セット」を押すと、ここに提案が表示されます。</p>';
+  if (!state.result.discs) {
+    return `<p class="empty">${state.result.cond.req.map(r => `${r.set} ${r.n}枚`).join(' + ')} を満たすディスクが足りません。<br>枚数を減らすか、「ディスク追加」で登録してください。</p>`;
+  }
+  return '';
+}
+function effects() {
+  return `<ul class="effects">${state.result.cond.req.map(r =>
+    `<li><b>${r.set} ${r.n}枚</b> ${setOf(r.set).effect}${r.n === 4 ? '、4セット効果あり' : ''}</li>`).join('')}</ul>`;
+}
+function totals() {
+  const sum = {}, cond = state.result.cond;
+  const add = (stat, v) => { sum[stat] = (sum[stat] || 0) + v; };
+  state.result.discs.filter(Boolean).forEach(d => {
+    add(d.main, MAIN_VALUE[d.main]);
+    d.subs.forEach(s => add(s.stat, s.hits * SUB_VALUE[s.stat]));
+  });
+  const rank = s => base(s) === cond.main ? 0 : isPriority(s, cond) ? 1 : 2;
+  return `<dl class="totals">${Object.entries(sum).sort((a, b) => rank(a[0]) - rank(b[0])).map(([s, v]) =>
+    `<div class="${rank(s) < 2 ? 'hit' : ''}"><dt>${s}</dt><dd>+${fmt(s, v)}</dd></div>`).join('')}</dl>
+    <p class="note" style="margin-top:10px">ディスク6枚の合計です。セット効果は含みません。</p>`;
+}
+// 優先ステータスに付いたサブステータスのヒット数
+const priorityHits = () => state.result.discs.filter(Boolean).flatMap(d => d.subs)
+  .filter(s => isPriority(s.stat, state.result.cond)).reduce((t, s) => t + s.hits, 0);
+
+// ===== 「ディスク追加」タブの部品 =====
+const slotLabel = { 1: 'ディスク1', 2: 'ディスク2', 3: 'ディスク3', 4: 'ディスク4', 5: 'ディスク5', 6: 'ディスク6' };
+const formSet = () => field('ディスク', select('f-set', 'ディスク',
+  opt('', 'ディスクを選択', !state.form.set) + SETS.map(s => opt(s.name, s.name, s.name === state.form.set)).join('')));
+const formSlot = () => field('部位', select('f-slot', '部位',
+  opt('', '部位を選択', !state.form.slot) + SLOTS.map(n => opt(n, slotLabel[n], n === state.form.slot)).join('')));
+function formMain() {
+  const { slot, main } = state.form;
+  const list = MAIN_BY_SLOT[slot] || [];
+  const fixed = list.length === 1;
+  return field(`メインステータス${fixed ? '(固定)' : ''}`, select('f-main', 'メインステータス',
+    (fixed ? '' : opt('', slot ? 'ステータスを選択' : '先に部位を選択', !main))
+    + list.map(s => opt(s, `${s} ${fmt(s, MAIN_VALUE[s])}`, s === main)).join(''), !slot || fixed));
+}
+function formSubs() {
+  const f = state.form;
+  return f.subs.map((s, i) => {
+    const others = f.subs.filter((x, j) => j !== i && x.stat);
+    const room = MAX_HITS - others.reduce((t, x) => t + x.hits, 0);
+    return `<div class="field"><span>サブステータス${i + 1}</span><div class="row">
+      ${select(`f-sub-${i}`, `サブステータス${i + 1}`, opt('', '選択なし', !s.stat)
+        + Object.keys(SUB_VALUE).filter(k => k !== f.main && !others.some(x => x.stat === k))
+          .map(k => opt(k, k, k === s.stat)).join(''), !f.main || (!s.stat && room < 1))}
+      ${select(`f-hit-${i}`, `ヒット数${i + 1}`, Array.from({ length: MAX_HITS_ONE }, (_, k) => k + 1)
+        .map(n => opt(n, n, n === s.hits, n > room)).join(''), !s.stat)}
+    </div></div>`;
+  }).join('');
+}
+const canSave = () => !!(state.form.set && state.form.slot && state.form.main);
+const saveButton = () => `<button class="primary" id="save"${canSave() ? '' : ' disabled'}>保存</button>`;
+const saveNote = () => `<p class="note">${state.form.main ? `右の数字はヒット数です。1枚の合計は${MAX_HITS}までです。` : 'メインステータスを決めると、サブステータスを選べます。'}</p>`;
+// 新しく保存したものを先頭に表示する
+const owned = () => [...state.discs].reverse();
+
+// ===== タブごとの画面 =====
+const VIEWS = {
+  set: () => {
+    const none = noResult();
+    const discs = none ? [] : state.result.discs;
+    const now = discs[state.slot - 1];
+    return `<div class="board"><section class="panel">${setConditions()}</section>
+      <section><h2>ディスクセット提案</h2>${staleNote()}
+        ${ring(discs, none ? '未セット' : `<strong>${priorityHits()}</strong>優先ヒット数`)}
+        ${none ? `<div style="margin-top:20px">${none}</div>` : ''}</section>
+      <section class="panel side"><h2>ディスク${state.slot}の詳細</h2>
+        ${now ? card(now, state.result.cond) : '<p class="note">提案が出ると、選んだディスクの中身を表示します。</p>'}
+        ${none ? '' : `<h3>セット効果</h3>${effects()}<h3>合計ステータス</h3>${totals()}`}</section></div>`;
+  },
+  add: () => {
+    const f = state.form;
+    const list = owned().filter(d => !f.slot || d.slot === f.slot);
+    return `<div class="board add"><section><h2>部位を選ぶ</h2>
+        ${ring(SLOTS.map(n => n === f.slot && f.set ? { set: f.set } : null), f.slot ? `<strong>${f.slot}</strong>選択中` : '盤面から<br>選べます')}</section>
+      <section class="panel"><h2>ディスクを追加</h2>
+        <div class="stack">${formSet()}${formSlot()}${formMain()}${saveNote()}${formSubs()}${saveButton()}</div></section>
+      <section class="panel wide"><h2>所持ディスク${f.slot ? `(${slotLabel[f.slot]})` : ''} ${list.length}枚</h2>
+        <div class="cards">${list.map(d => card(d)).join('')}</div></section></div>`;
+  },
+  del: () => {
+    if (!state.discs.length) return '<p class="empty">所持しているディスクはありません。「ディスク追加」で登録できます。</p>';
+    const n = state.checked.size;
+    return `<section class="panel"><h2>所持ディスク ${state.discs.length}枚</h2>
+      <div class="cards">${owned().map(d => card(d, null, true)).join('')}</div>
+      <div class="delbar"><span class="${n ? '' : 'note'}">${n ? `${n}枚を選択中` : '削除するディスクを選んでください'}</span>
+        <button class="primary" id="delete"${n ? '' : ' disabled'}>削除</button></div></section>`;
+  },
+};
+
+// ===== 削除確認モーダル =====
+function openConfirm() {
+  const list = owned().filter(d => state.checked.has(d.id));
+  $('confirm').innerHTML = `<div class="modal"><h2 id="confirm-title">${list.length}枚のディスクを削除しますか?</h2>
+    <ul tabindex="0" aria-label="削除するディスク">${list.map(d => `<li>${discIcon(d.set, d.slot)}<div><b>${d.set}</b>${d.main} ${fmt(d.main, MAIN_VALUE[d.main])}
+      <small>${d.subs.map(s => `${s.stat} ${fmt(s.stat, s.hits * SUB_VALUE[s.stat])}`).join('、')}</small></div></li>`).join('')}</ul>
+    <div class="modal-actions"><button class="primary" id="confirm-ok">OK</button>
+      <button class="secondary" id="confirm-cancel" autofocus>キャンセル</button></div></div>`;
+  $('confirm').showModal();
+}
+function deleteChecked() {
+  const n = state.checked.size;
+  // 提案中のディスクを消したときは、提案も取り消す
+  if (state.result && state.result.discs && state.result.discs.some(d => d && state.checked.has(d.id))) {
+    state.result = null;
+    state.stale = false;
+  }
+  state.discs = state.discs.filter(d => !state.checked.has(d.id));
+  state.checked.clear();
+  toast(`${n}枚のディスクを削除しました`);
+}
+
+// ===== 描画 =====
+const $ = id => document.getElementById(id);
+function render() {
+  const focusId = document.activeElement && document.activeElement.id;
+  $('tabs').innerHTML = [['set', 'ディスクセット'], ['add', 'ディスク追加'], ['del', 'ディスク削除']].map(([k, t]) =>
+    `<button role="tab" id="tab-${k}" data-tab="${k}" aria-controls="app" aria-selected="${state.tab === k}">${t}</button>`).join('');
+  $('app').setAttribute('aria-labelledby', 'tab-' + state.tab);
+  $('app').innerHTML = VIEWS[state.tab]();
+  history.replaceState(null, '', `#${state.tab}`);
+  // 再描画しても操作中の項目にフォーカスを残す
+  if (focusId && $(focusId)) $(focusId).focus({ preventScroll: true });
+}
+let toastTimer;
+function toast(text) {
+  $('toast').textContent = text;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toast').textContent = ''; }, 3000);
+}
+
+// ===== 操作の処理 =====
+function setSlot(slot) {
+  const f = state.form;
+  f.slot = slot;
+  // 1〜3番はメインステータスを自動で固定する
+  const list = MAIN_BY_SLOT[slot] || [];
+  if (list.length === 1) f.main = list[0];
+  else if (!list.includes(f.main)) f.main = '';
+  dropInvalidSubs();
+}
+// メインと重複したサブを外す。メイン未選択ならサブをすべて空にする
+function dropInvalidSubs() {
+  state.form.subs.forEach(s => { if (!state.form.main || s.stat === state.form.main) { s.stat = ''; s.hits = 1; } });
+}
+function normalizeReq() {
+  // 途中の空欄を詰め、合計6枚を超えた分は外す
+  const rows = state.req.filter(r => r.set);
+  let used = 0;
+  const kept = [];
+  rows.forEach(r => {
+    const n = Math.min(r.n, 6 - used >= 4 ? 4 : 2);
+    if (used + n <= 6) { kept.push({ set: r.set, n }); used += n; }
+  });
+  while (kept.length < 3) kept.push({ set: '', n: kept.length ? 2 : 4 });
+  state.req = kept;
+}
+document.addEventListener('change', e => {
+  const v = e.target.value;
+  const [group, key, index] = e.target.id.split('-');
+  const i = Number(index);
+  if (group === 'req') {
+    state.req[i][key] = key === 'n' ? Number(v) : v;
+    normalizeReq();
+  } else if (group === 'prio') {
+    if (key === 'main') { state.main = v; state.subs = state.subs.map(s => s === v ? '' : s); }
+    else state.subs[i] = v;
+  } else if (group === 'f') {
+    const f = state.form;
+    if (key === 'set') f.set = v;
+    if (key === 'slot') setSlot(Number(v) || '');
+    if (key === 'main') { f.main = v; dropInvalidSubs(); }
+    if (key === 'sub') { f.subs[i].stat = v; if (!v) f.subs[i].hits = 1; }
+    if (key === 'hit') f.subs[i].hits = Number(v);
+  } else if (group === 'del') {
+    if (e.target.checked) state.checked.add(Number(key)); else state.checked.delete(Number(key));
+    render();
+    return;
+  } else return;
+  if (group !== 'f' && state.result) state.stale = true;
+  render();
+});
+document.addEventListener('click', e => {
+  // モーダルの外側(背景)を押したら閉じる
+  if (e.target === $('confirm')) { $('confirm').close(); return; }
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.tab) state.tab = b.dataset.tab;
+  else if (b.dataset.ring) {
+    if (state.tab === 'add') setSlot(Number(b.dataset.ring)); else state.slot = Number(b.dataset.ring);
+  } else if (b.id === 'auto') optimize();
+  else if (b.id === 'delete') { openConfirm(); return; }
+  else if (b.id === 'confirm-cancel') { $('confirm').close(); return; }
+  else if (b.id === 'confirm-ok') { $('confirm').close(); deleteChecked(); }
+  else if (b.id === 'save') {
+    const f = state.form;
+    // 削除後も番号が重複しないよう、最大のidの次を使う
+    state.lastId = Math.max(0, ...state.discs.map(d => d.id)) + 1;
+    state.discs.push({ id: state.lastId, set: f.set, slot: f.slot, main: f.main, subs: f.subs.filter(s => s.stat) });
+    toast(`${f.set}(${slotLabel[f.slot]})を保存しました`);
+    state.form = newForm();
+    if (state.result) state.stale = true;
+  } else return;
+  render();
+});
+render();
+</script>
+</body>
+</html>
