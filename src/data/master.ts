@@ -75,7 +75,7 @@ export const SUB_VALUE: Record<string, number> = {
   '会心ダメージ': 4.8, '会心率': 2.4, '貫通値': 9, '異常マスタリー': 9,
 };
 
-/** 優先ステータスの選択肢 */
+/** 優先ステータスと目標ステータスの選択肢 */
 export const PRIORITY = [
   '会心ダメージ', '会心率', '貫通率', '貫通値',
   '攻撃力(割合)', '攻撃力', '防御力(割合)', '防御力', 'HP(割合)', 'HP',
@@ -84,13 +84,17 @@ export const PRIORITY = [
 ];
 /** 優先ステータスを選べる数 */
 export const MAX_PRIORITY = 6;
+/** 目標ステータスを設定できる数 */
+export const MAX_TARGET = 3;
 
 // 初期4枠+強化5回なので、1枚の合計は9ヒット、1枠は6ヒットが上限
 export const MAX_HITS = 9;
 export const MAX_HITS_ONE = 6;
 
 const FLAT_STATS = ['HP', '攻撃力', '防御力', '貫通値', '異常マスタリー'];
+/** 値を%で表すステータスかどうか */
+export const isPercent = (stat: string) => !FLAT_STATS.includes(stat);
 export const formatStat = (stat: string, value: number) =>
-  FLAT_STATS.includes(stat) ? String(Math.round(value)) : `${Math.round(value * 10) / 10}%`;
+  !isPercent(stat) ? String(Math.round(value)) : `${Math.round(value * 10) / 10}%`;
 export const formatMain = (stat: string) => formatStat(stat, MAIN_VALUE[stat] ?? 0);
 export const formatSub = (s: SubStat) => formatStat(s.stat, s.hits * (SUB_VALUE[s.stat] ?? 0));

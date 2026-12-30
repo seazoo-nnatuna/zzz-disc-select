@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { MAIN_BY_SLOT, PRIORITY, SLOTS, type Disc, type Slot } from '../data/master';
-import { normalizePriorities, normalizeRequests, optimize, type Condition } from './optimize';
+import {
+  amountOf, normalizePriorities, normalizeRequests, normalizeTargets, optimize, parseTarget, toTargets,
+  type Condition, type Target,
+} from './optimize';
 
 let id = 0;
 const disc = (set: string, slot: Slot, hits = 1, stat = '会心率', main = MAIN_BY_SLOT[slot][0]): Disc =>
   ({ id: ++id, set, slot, main, subs: [{ stat, hits }] });
-const cond = (req: Condition['req'], priorities = ['会心率']): Condition => ({ req, priorities });
+const cond = (req: Condition['req'], priorities = ['会心率'], targets: Target[] = []): Condition =>
+  ({ req, targets, priorities });
 const count = (r: (Disc | null)[] | null, set: string) => r?.filter((d) => d?.set === set).length;
 
 describe('自動セット', () => {
@@ -76,5 +80,83 @@ describe('優先ステータスの整理', () => {
   });
   it('途中の空欄を詰めて6枠にそろえる', () => {
     expect(normalizePriorities(['会心率', '', '貫通率'])).toEqual(['会心率', '貫通率', '', '', '', '']);
+  });
+});
+
+describe('目標ステータス', () => {
+  const req = [{ set: 'A', n: 2 }];
+  const target = (stat: string, value: number, required = false): Target => ({ stat, value, required });
+  // 1番だけ選択の余地があり、会心率と会心ダメージのどちらを取るかで比べる
+  const rate = disc('A', 1, 4, '会心率');
+  const damage = disc('A', 1, 4, '会心ダメージ');
+  const discs = [rate, damage, disc('A', 2, 1, 'HP')];
+
+  it('必須でない目標より、優先ステータスを優先する', () => {
+    expect(optimize(discs, cond(req, ['会心ダメージ'], [target('会心率', 9)]))?.[0]).toBe(damage);
+  });
+  it('必須の目標は、優先ステータスより優先する', () => {
+    expect(optimize(discs, cond(req, ['会心ダメージ'], [target('会心率', 9, true)]))?.[0]).toBe(rate);
+  });
+  it('優先ステータスがなければ、必須でない目標に近づける', () => {
+    expect(optimize(discs, cond(req, [], [target('会心率', 9)]))?.[0]).toBe(rate);
+    expect(optimize(discs, cond(req, [], [target('会心ダメージ', 9)]))?.[0]).toBe(damage);
+  });
+  it('目標に届いたら、超えた分より優先ステータスを取る', () => {
+    const over = disc('A', 1, 6, '会心率');
+    const just = disc('A', 1, 2, '会心率');
+    just.subs.push({ stat: '会心ダメージ', hits: 1 });
+    const list = [over, just, disc('A', 2, 1, 'HP')];
+    expect(optimize(list, cond(req, ['会心ダメージ'], [target('会心率', 4.8, true)]))?.[0]).toBe(just);
+  });
+  it('届かない目標でも、いちばん近い組み合わせを提案する', () => {
+    expect(optimize(discs, cond(req, [], [target('会心率', 999, true)]))?.[0]).toBe(rate);
+  });
+
+  it('総当たりの結果と一致する', () => {
+    // 毎回同じ結果になるよう、固定の種から乱数を作る
+    let seed = 7;
+    const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    const stats = ['会心率', '会心ダメージ', '攻撃力(割合)', '貫通値', 'HP'];
+    const int = (v: number) => Math.round(v * 10);
+    for (let k = 0; k < 150; k++) {
+      const own = SLOTS.flatMap((slot) => Array.from({ length: 3 }, (): Disc => ({
+        id: ++id, set: 'ABC'[rnd(3)], slot, main: MAIN_BY_SLOT[slot][rnd(MAIN_BY_SLOT[slot].length)],
+        subs: stats.filter(() => rnd(2)).map((stat) => ({ stat, hits: 1 + rnd(4) })),
+      })));
+      const c = cond([{ set: 'A', n: 2 }, ...(rnd(2) ? [{ set: 'B', n: 2 }] : [])],
+        stats.filter(() => !rnd(4)),
+        stats.slice(0, 3).map((s) => target(s, s === '会心率' ? 5 + rnd(40) : 5 + rnd(70), !rnd(2))).slice(0, 1 + rnd(3)));
+      const rank = (set: Disc[]) => {
+        const total = (stat: string) => int(set.reduce((t, d) => t + amountOf(d, stat), 0));
+        const near = (must: boolean) => Math.round(1e6 * c.targets.filter((t) => t.required === must)
+          .reduce((t, x) => t + Math.min(total(x.stat) / int(x.value), 1), 0));
+        return [near(true), ...c.priorities.map(total), near(false),
+          set.flatMap((d) => d.subs).reduce((t, s) => t + s.hits, 0)];
+      };
+      let best: number[] | null = null;
+      for (let n = 0; n < 3 ** 6; n++) {
+        const set = SLOTS.map((_, i) => own[i * 3 + (Math.floor(n / 3 ** i) % 3)]);
+        if (!c.req.every((r) => set.filter((d) => d.set === r.set).length >= r.n)) continue;
+        const r = rank(set);
+        const i = best ? r.findIndex((v, j) => v !== best![j]) : 0;
+        if (!best || (i >= 0 && r[i] > best[i])) best = r;
+      }
+      const result = optimize(own, c);
+      expect(result && rank(result as Disc[])).toEqual(best);
+    }
+  });
+});
+
+describe('目標ステータスの入力', () => {
+  const row = (stat: string, value: string) => ({ stat, value, required: false });
+  it('全角や記号付きの数字を読み取り、数字以外は受け付けない', () => {
+    expect(['50', '５０．５', '4.8%', '3,000'].map(parseTarget)).toEqual([50, 50.5, 4.8, 3000]);
+    expect(['', '0', '-5', 'abc', '1.2.3'].map(parseTarget)).toEqual([null, null, null, null, null]);
+  });
+  it('入力が済んでいない行から後ろは計算に使わない', () => {
+    expect(toTargets([row('会心率', '50'), row('HP', ''), row('攻撃力', '300')]).map((t) => t.stat)).toEqual(['会心率']);
+  });
+  it('空欄を詰めて3行にそろえる', () => {
+    expect(normalizeTargets([row('', ''), row('HP', '1')]).map((t) => t.stat)).toEqual(['HP', '', '']);
   });
 });

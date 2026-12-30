@@ -1,6 +1,9 @@
 import { useState } from 'react';
-import { formatStat, MAIN_VALUE, PRIORITY, setOf, SETS, SUB_VALUE, type Disc, type Slot } from '../data/master';
-import { isPriority, normalizePriorities, normalizeRequests, optimize, type Condition, type SetRequest } from '../lib/optimize';
+import { formatStat, isPercent, MAIN_VALUE, PRIORITY, setOf, SETS, SUB_VALUE, type Disc, type Slot } from '../data/master';
+import {
+  amountOf, isPriority, normalizePriorities, normalizeRequests, normalizeTargets, optimize, parseTarget, toTargets,
+  type Condition, type SetRequest, type TargetRow,
+} from '../lib/optimize';
 import { DiscCard, Ring } from './Disc';
 import { Select, SelectField, toOptions } from './Select';
 
@@ -14,11 +17,14 @@ interface Result {
 /** 「ディスクセット」タブ:条件に合う最良の6枚を提案する */
 export function SetTab({ discs }: { discs: Disc[] }) {
   const [req, setReq] = useState<SetRequest[]>(() => normalizeRequests([]));
+  const [targets, setTargets] = useState<TargetRow[]>(() => normalizeTargets([]));
   const [priorities, setPriorities] = useState<string[]>(() => normalizePriorities([]));
   const [slot, setSlot] = useState<Slot>(1);
   const [lastResult, setResult] = useState<Result | null>(null);
 
-  const cond: Condition = { req: req.filter((r) => r.set), priorities: priorities.filter(Boolean) };
+  const cond: Condition = {
+    req: req.filter((r) => r.set), targets: toTargets(targets), priorities: priorities.filter(Boolean),
+  };
   const canRun = cond.req.length > 0;
 
   // 提案中のディスクが削除されたら、提案を取り消す
@@ -29,6 +35,8 @@ export function SetTab({ discs }: { discs: Disc[] }) {
 
   const changeReq = (i: number, patch: Partial<SetRequest>) =>
     setReq(normalizeRequests(req.map((r, j) => (j === i ? { ...r, ...patch } : r))));
+  const changeTarget = (i: number, patch: Partial<TargetRow>) =>
+    setTargets(normalizeTargets(targets.map((t, j) => (j === i ? { ...t, ...patch } : t))));
   // 途中の優先度を未選択に戻したら、後ろの優先度を繰り上げる
   const changePriority = (i: number, value: string) =>
     setPriorities(normalizePriorities(priorities.map((p, j) => (j === i ? value : p))));
@@ -43,6 +51,8 @@ export function SetTab({ discs }: { discs: Disc[] }) {
         <h2>セット条件</h2>
         <h3>セットするディスク</h3>
         <RequestRows req={req} discs={discs} onChange={changeReq} />
+        <h3>目標ステータス</h3>
+        <TargetRows rows={targets} onChange={changeTarget} />
         <h3>優先ステータス</h3>
         <div className="stack">
           {priorities.map((value, i) => (
@@ -89,6 +99,7 @@ export function SetTab({ discs }: { discs: Disc[] }) {
                 <li key={r.set}><b>{r.set} {r.n}枚</b> {setOf(r.set).effect}{r.n === 4 && '、4セット効果あり'}</li>
               ))}
             </ul>
+            {result.cond.targets.length > 0 && <Goals discs={chosen} cond={result.cond} />}
             <h3>合計ステータス</h3>
             <Totals discs={chosen} cond={result.cond} />
           </>
@@ -118,6 +129,57 @@ function RequestRows({ req, discs, onChange }: {
       </div>
     );
   });
+}
+
+/** 目標ステータスの入力欄。上の行を入力すると次の行を使える */
+function TargetRows({ rows, onChange }: { rows: TargetRow[]; onChange: (i: number, patch: Partial<TargetRow>) => void }) {
+  const ready = toTargets(rows).length;
+  const invalid = rows.some((r) => r.value.trim() && parseTarget(r.value) === null);
+  return (
+    <>
+      {rows.map((r, i) => (
+        <div className="row goal" key={i}>
+          <Select label={`目標ステータス${i + 1}`} value={r.stat} disabled={i > ready}
+            // 単位が変わるため、ステータスを変えたら目標値は消す
+            onChange={(stat) => onChange(i, { stat, value: '' })}
+            options={[{ value: '', label: '未選択' },
+              ...toOptions(PRIORITY.filter((p) => p === r.stat || !rows.some((x) => x.stat === p)))]} />
+          <input type="text" inputMode="decimal" autoComplete="off" aria-label={`目標値${i + 1}`}
+            placeholder={r.stat && isPercent(r.stat) ? '目標値%' : '目標値'}
+            value={r.value} disabled={i > ready || !r.stat} onChange={(e) => onChange(i, { value: e.target.value })} />
+          <label>
+            <input type="checkbox" aria-label={`目標ステータス${i + 1}を必須にする`} checked={r.required}
+              disabled={i > ready || !r.stat} onChange={(e) => onChange(i, { required: e.target.checked })} />
+            必須
+          </label>
+        </div>
+      ))}
+      {invalid && <p className="warn">目標値は0より大きい数字で入力してください。</p>}
+      <p className="note">ディスク6枚の合計で比べます。キャラクターの基礎値とセット効果は含みません。</p>
+    </>
+  );
+}
+
+/** 目標ステータスごとに、提案が目標に届いたかを表示する */
+function Goals({ discs, cond }: { discs: (Disc | null)[]; cond: Condition }) {
+  return (
+    <>
+      <h3>目標ステータス</h3>
+      <dl className="totals goals">
+        {cond.targets.map((t) => {
+          const total = discs.reduce((sum, d) => sum + (d ? amountOf(d, t.stat) : 0), 0);
+          // 小数の誤差で未達にならないよう、小数第1位までで比べる
+          const lack = Math.round((t.value - total) * 10) / 10;
+          return (
+            <div key={t.stat} className={lack > 0 ? '' : 'hit'}>
+              <dt>{t.stat}{t.required && '(必須)'}</dt>
+              <dd>{formatStat(t.stat, total)} / {formatStat(t.stat, t.value)} {lack > 0 ? `あと${formatStat(t.stat, lack)}` : '達成'}</dd>
+            </div>
+          );
+        })}
+      </dl>
+    </>
+  );
 }
 
 /** 優先ステータスに付いたサブステータスのヒット数 */

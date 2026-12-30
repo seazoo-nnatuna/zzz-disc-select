@@ -161,3 +161,17 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
   background: var(--field); border: 1px solid var(--line); border-radius: 10px;
 }
 .login input:hover { border-color: var(--accent); }
+
+/* ===== 目標ステータスの入力欄 ===== */
+.row.goal { grid-template-columns: minmax(0, 1fr) 84px auto; align-items: center; }
+.goal input[type="text"] {
+  width: 100%; min-height: 42px; padding: 6px 10px; font: inherit; color: inherit;
+  background: var(--field); border: 1px solid var(--line); border-radius: 10px;
+}
+.goal input[type="text"]:hover:not(:disabled) { border-color: var(--accent); }
+.goal input[type="text"]:disabled { background: #1b1b1e; cursor: not-allowed; }
+.goal label { display: flex; align-items: center; gap: 4px; min-height: 42px; font-size: 13px; white-space: nowrap; }
+.goal label:has(:disabled) { color: #85858c; }
+@media (max-width: 760px) {
+  .goal input[type="text"] { font-size: 16px; min-height: 46px; }
+}
