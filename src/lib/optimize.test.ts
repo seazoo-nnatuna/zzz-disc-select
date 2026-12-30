@@ -55,6 +55,11 @@ describe('自動セット', () => {
     const discs = [disc('A', 1, 6, '攻撃力'), ratio, disc('A', 2)];
     expect(optimize(discs, cond([{ set: 'A', n: 2 }], ['攻撃力(割合)']))?.[0]).toBe(ratio);
   });
+  it.each(['攻撃力', '防御力', 'HP', '貫通値'])('実数値の%sを優先すると、割合ではなく実数値で選ぶ', (stat) => {
+    const flat = disc('A', 4, 1, stat, '会心率');
+    const ratio = disc('A', 4, 6, stat === '貫通値' ? '会心ダメージ' : `${stat}(割合)`, '会心率');
+    expect(optimize([ratio, flat, disc('A', 1)], cond([{ set: 'A', n: 2 }], [stat]))?.[3]).toBe(flat);
+  });
 });
 
 describe('セット指定の整理', () => {
@@ -65,9 +70,9 @@ describe('セット指定の整理', () => {
 });
 
 describe('優先ステータスの整理', () => {
-  it('選択肢は16種類で重複しない', () => {
-    expect(new Set(PRIORITY).size).toBe(16);
-    expect(PRIORITY).toHaveLength(16);
+  it('選択肢は20種類で重複しない', () => {
+    expect(new Set(PRIORITY).size).toBe(20);
+    expect(PRIORITY).toHaveLength(20);
   });
   it('途中の空欄を詰めて6枠にそろえる', () => {
     expect(normalizePriorities(['会心率', '', '貫通率'])).toEqual(['会心率', '貫通率', '', '', '', '']);
