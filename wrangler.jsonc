@@ -1,0 +1,6 @@
+{
+  // Cloudflareでの公開設定。distの中身をそのまま配信する(サーバー側の処理はない)
+  "name": "zzz-disc-select",
+  "compatibility_date": "2026-12-30",
+  "assets": { "directory": "./dist" }
+}

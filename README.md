@@ -50,19 +50,24 @@ npm run dev
 
 表示されたURL(通常は http://localhost:5173 )を開き、「初めての方は新規登録」から登録します。
 
-## Webに公開する(GitHub Pages)
+## Webに公開する(Cloudflare)
 
-`main` ブランチに送ると、`.github/workflows/deploy.yml` がテストとビルドをして自動で公開します。
+`main` ブランチに送ると、Cloudflareがテストとビルドをして自動で公開します。公開の設定は `wrangler.jsonc` にあります。
 
-最初に1回だけ、次の設定をします。
+最初に1回だけ、次の設定をします。画面の表記は変わることがあります。
 
-1. GitHubで公開(Public)リポジトリを作る
-2. リポジトリの「Settings」→「Pages」→「Source」で「GitHub Actions」を選ぶ
-3. 「Settings」→「Secrets and variables」→「Actions」→「Variables」に、`.env.local` と同じ2つの値を同じ名前で登録する
-4. Neonの「Auth」→「Configuration」→「Domains」に `https://ユーザー名.github.io` を追加する(リポジトリ名と末尾の `/` は付けない)
+1. [Cloudflare](https://dash.cloudflare.com) の「Workers & Pages」で、GitHubのこのリポジトリを取り込む
+2. ビルドの設定を次のようにする
+
+   | 項目 | 値 |
+   |---|---|
+   | Build command | `npm test && npm run build` |
+   | Deploy command | `npx wrangler deploy` |
+
+3. ビルド用の変数に、`.env.local` と同じ2つの値を同じ名前で登録する
+4. Neonの「Auth」→「Configuration」→「Domains」に、公開先のURLを追加する(末尾の `/` は付けない)
 
 手順4をしないと、公開先ではログインできません。
-公開先は `https://ユーザー名.github.io/リポジトリ名/` です。
 
 ## コマンド
 
