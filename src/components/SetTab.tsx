@@ -168,7 +168,7 @@ function TargetRows({ rows, onChange }: { rows: TargetRow[]; onChange: (i: numbe
         </div>
       ))}
       {invalid && <p className="warn">目標値は0より大きい数字で入力してください。</p>}
-      <p className="note">ディスク6枚の合計で比べます。キャラクターの基礎値とセット効果は含みません。</p>
+      <p className="note">ディスク6枚の合計で比べます。キャラクターの基礎値とセット効果は含みません。目標に届いたステータスは、超えた分よりほかのステータスを優先します。</p>
     </>
   );
 }

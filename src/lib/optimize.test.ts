@@ -127,6 +127,22 @@ describe('目標ステータス', () => {
     const list = [over, just, disc('A', 2, 1, 'HP')];
     expect(optimize(list, cond(req, ['会心ダメージ'], [target('会心率', 4.8, true)]))?.[0]).toBe(just);
   });
+  it.each([true, false])('優先度1でも、目標に届いたら超えた分より優先度2を取る(必須: %s)', (required) => {
+    const over = disc('A', 1, 6, '会心率');
+    const just = disc('A', 1, 2, '会心率');
+    just.subs.push({ stat: '会心ダメージ', hits: 1 });
+    const list = [over, just, disc('A', 2, 1, 'HP')];
+    const prio = ['会心率', '会心ダメージ'];
+    expect(optimize(list, cond(req, prio, [target('会心率', 4.8, required)]))?.[0]).toBe(just);
+    // 目標に届かないうちは、これまでどおり近づける
+    expect(optimize(list, cond(req, prio, [target('会心率', 14.4, required)]))?.[0]).toBe(over);
+  });
+  it('目標に届いたら、超えた分よりほかのステータスのヒット数を取る', () => {
+    const over = disc('A', 1, 6, '会心率');
+    const other = disc('A', 1, 2, '会心率');
+    other.subs.push({ stat: 'HP', hits: 1 });
+    expect(optimize([over, other, disc('A', 2, 1, 'HP')], cond(req, ['会心率'], [target('会心率', 4.8, true)]))?.[0]).toBe(other);
+  });
   it('届かない目標でも、いちばん近い組み合わせを提案する', () => {
     expect(optimize(discs, cond(req, [], [target('会心率', 999, true)]))?.[0]).toBe(rate);
   });
@@ -143,14 +159,17 @@ describe('目標ステータス', () => {
         subs: stats.filter(() => rnd(2)).map((stat) => ({ stat, hits: 1 + rnd(4) })),
       })));
       const c = cond([{ set: 'A', n: 2 }, ...(rnd(2) ? [{ set: 'B', n: 2 }] : [])],
-        stats.filter(() => !rnd(4)),
+        stats.filter(() => rnd(2)),
         stats.slice(0, 3).map((s) => target(s, s === '会心率' ? 5 + rnd(40) : 5 + rnd(70), !rnd(2))).slice(0, 1 + rnd(3)));
       const rank = (set: Disc[]) => {
         const total = (stat: string) => int(set.reduce((t, d) => t + amountOf(d, stat), 0));
         const near = (must: boolean) => Math.round(1e6 * c.targets.filter((t) => t.required === must)
           .reduce((t, x) => t + Math.min(total(x.stat) / int(x.value), 1), 0));
-        return [near(true), ...c.priorities.map(total), near(false),
-          set.flatMap((d) => d.subs).reduce((t, s) => t + s.hits, 0)];
+        const goal = (stat: string) => c.targets.find((t) => t.stat === stat);
+        const hits = (targeted: boolean) => set.flatMap((d) => d.subs)
+          .filter((s) => !!goal(s.stat) === targeted).reduce((t, s) => t + s.hits, 0);
+        const capped = (stat: string) => Math.min(total(stat), goal(stat) ? int(goal(stat)!.value) : Infinity);
+        return [near(true), ...c.priorities.map(capped), near(false), hits(false), hits(true)];
       };
       let best: number[] | null = null;
       for (let n = 0; n < 3 ** 6; n++) {
