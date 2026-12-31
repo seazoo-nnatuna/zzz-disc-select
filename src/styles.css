@@ -176,3 +176,14 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 @media (max-width: 760px) {
   .goal input[type="text"] { font-size: 16px; min-height: 46px; }
 }
+
+/* ===== ディスクの画像を受け取る欄 ===== */
+.image-input {
+  display: grid; justify-items: center; gap: 10px; margin-bottom: 20px; padding: 16px; text-align: center; font-size: 14px;
+  border: 1px dashed #77777f; border-radius: 14px;
+}
+.image-input img { max-width: 100%; max-height: 280px; border-radius: 10px; }
+.image-input .secondary { min-height: 42px; padding: 0 24px; font-size: 15px; }
+.image-input .secondary:disabled { color: #8d8d94; border-color: var(--line); cursor: not-allowed; }
+.image-input .warn { margin: 0; text-align: left; }
+.image-input .warn ul { padding-left: 1.2em; }

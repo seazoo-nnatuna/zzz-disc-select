@@ -3,7 +3,9 @@ import {
   formatMain, formatSub, isSameDisc, MAIN_BY_SLOT, MAX_HITS, MAX_HITS_ONE, SETS, SLOTS, slotLabel, SUB_VALUE,
   type Disc, type NewDisc, type Slot, type SubStat,
 } from '../data/master';
+import type { ReadResult } from '../lib/discText';
 import { DiscCard, DiscIcon, Ring } from './Disc';
+import { ImageInput } from './ImageInput';
 import { Modal } from './Modal';
 import { Select, SelectField, toOptions } from './Select';
 
@@ -22,6 +24,10 @@ function withSlot(form: Form, slot: Slot | ''): Form {
   return withMain({ ...form, slot }, main);
 }
 
+/** 画像から読み取った内容を入力欄の形にする */
+const fromImage = ({ set, slot, main, subs }: ReadResult): Form =>
+  ({ set, slot, main, subs: emptyForm().subs.map((s, i) => (main && subs[i]) || s) });
+
 interface Props {
   discs: Disc[];
   onAdd: (disc: NewDisc) => Promise<Disc>;
@@ -32,6 +38,10 @@ interface Props {
 export function AddTab({ discs, onAdd, notify }: Props) {
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [reading, setReading] = useState(false);
+  /** 保存するたびに増やし、読み取り済みの画像を消す */
+  const [imageKey, setImageKey] = useState(0);
+  const busy = saving || reading;
   /** 登録済みのディスク。値があるときに登録済モーダルを表示する */
   const [registered, setRegistered] = useState<Disc | null>(null);
   const [lastId, setLastId] = useState<number | null>(null);
@@ -43,6 +53,12 @@ export function AddTab({ discs, onAdd, notify }: Props) {
 
   const changeSub = (i: number, patch: Partial<SubStat>) =>
     setForm({ ...form, subs: form.subs.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
+
+  const changeReading = (on: boolean) => {
+    setReading(on);
+    // 読み取れなかったときに、前のディスクの内容を保存してしまわないようにする
+    if (on) setForm(emptyForm());
+  };
 
   const save = async () => {
     if (!form.set || !form.slot || !form.main) return;
@@ -57,6 +73,7 @@ export function AddTab({ discs, onAdd, notify }: Props) {
       const saved = await onAdd(disc);
       setLastId(saved.id);
       setForm(emptyForm());
+      setImageKey((k) => k + 1);
       notify(`${saved.set}(${slotLabel(saved.slot)})を保存しました`);
     } catch (e) {
       // 入力内容は残し、もう一度保存できるようにする
@@ -72,15 +89,16 @@ export function AddTab({ discs, onAdd, notify }: Props) {
       <section>
         <h2>部位を選ぶ</h2>
         <Ring sets={SLOTS.map((s) => (s === form.slot ? form.set : undefined))} selected={form.slot}
-          onSelect={(slot) => !saving && setForm(withSlot(form, slot))}>
+          onSelect={(slot) => !busy && setForm(withSlot(form, slot))}>
           {form.slot ? <><strong>{form.slot}</strong>選択中</> : <>盤面から<br />選べます</>}
         </Ring>
       </section>
 
       <section className="panel">
         <h2>ディスクを追加</h2>
-        {/* 保存中は入力を変えられないようにする */}
-        <fieldset className="stack" disabled={saving}>
+        <ImageInput key={imageKey} disabled={saving} onBusy={changeReading} onRead={(r) => setForm(fromImage(r))} />
+        {/* 保存中と画像の読み取り中は、入力を変えられないようにする */}
+        <fieldset className="stack" disabled={busy}>
           <SelectField label="ディスク" value={form.set} onChange={(set) => setForm({ ...form, set })}
             options={[{ value: '', label: 'ディスクを選択' }, ...toOptions(SETS.map((s) => s.name))]} />
           <SelectField label="部位" value={form.slot}

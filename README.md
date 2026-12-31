@@ -89,6 +89,7 @@ npm run dev
 |---|---|
 | `src/data/master.ts` | ディスク名、ステータス、数値 |
 | `src/lib/optimize.ts` | 自動セットの計算 |
+| `src/lib/readDisc.ts` / `discText.ts` | ディスクの画像の読み取り(ブラウザの中で処理し、画像は送信しない) |
 | `src/lib/neon.ts` / `auth.ts` | Neonとの接続、ログイン |
 | `src/lib/discs.ts` / `useDiscs.ts` | ディスクの読み書き |
 | `src/components/` | ログイン画面、3つのタブ、共通の部品 |
