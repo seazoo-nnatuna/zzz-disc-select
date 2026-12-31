@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { formatStat, isPercent, MAIN_VALUE, PRIORITY, setOf, SETS, SUB_VALUE, type Disc, type Slot } from '../data/master';
+import { formatStat, isPercent, MAIN_BY_SLOT, MAIN_SLOTS, MAIN_VALUE, PRIORITY, setOf, SETS, slotLabel, SUB_VALUE, type Disc, type Slot } from '../data/master';
 import {
   amountOf, isPriority, normalizePriorities, normalizeRequests, normalizeTargets, optimize, parseTarget, toTargets,
-  type Condition, type SetRequest, type TargetRow,
+  type Condition, type MainRequest, type SetRequest, type TargetRow,
 } from '../lib/optimize';
 import { DiscCard, Ring } from './Disc';
 import { Select, SelectField, toOptions } from './Select';
@@ -17,13 +17,14 @@ interface Result {
 /** 「ディスクセット」タブ:条件に合う最良の6枚を提案する */
 export function SetTab({ discs }: { discs: Disc[] }) {
   const [req, setReq] = useState<SetRequest[]>(() => normalizeRequests([]));
+  const [mains, setMains] = useState<MainRequest>({ 4: '', 5: '', 6: '' });
   const [targets, setTargets] = useState<TargetRow[]>(() => normalizeTargets([]));
   const [priorities, setPriorities] = useState<string[]>(() => normalizePriorities([]));
   const [slot, setSlot] = useState<Slot>(1);
   const [lastResult, setResult] = useState<Result | null>(null);
 
   const cond: Condition = {
-    req: req.filter((r) => r.set), targets: toTargets(targets), priorities: priorities.filter(Boolean),
+    req: req.filter((r) => r.set), mains, targets: toTargets(targets), priorities: priorities.filter(Boolean),
   };
   const canRun = cond.req.length > 0;
 
@@ -51,6 +52,14 @@ export function SetTab({ discs }: { discs: Disc[] }) {
         <h2>セット条件</h2>
         <h3>セットするディスク</h3>
         <RequestRows req={req} discs={discs} onChange={changeReq} />
+        <h3>メインステータス指定</h3>
+        <div className="stack">
+          {MAIN_SLOTS.map((s) => (
+            <SelectField key={s} label={`${slotLabel(s)}のメインステータス`} caption={slotLabel(s)} value={mains[s] ?? ''}
+              onChange={(v) => setMains({ ...mains, [s]: v })}
+              options={[{ value: '', label: '指定なし' }, ...toOptions(MAIN_BY_SLOT[s])]} />
+          ))}
+        </div>
         <h3>目標ステータス</h3>
         <TargetRows rows={targets} onChange={changeTarget} />
         <h3>優先ステータス</h3>
@@ -79,7 +88,7 @@ export function SetTab({ discs }: { discs: Disc[] }) {
             {result ? (
               <>
                 {result.cond.req.map((r) => `${r.set} ${r.n}枚`).join(' + ')} を満たすディスクが足りません。<br />
-                枚数を減らすか、「ディスク追加」で登録してください。
+                {Object.values(result.cond.mains).some(Boolean) ? '枚数を減らすか、メインステータス指定を外すか、' : '枚数を減らすか、'}「ディスク追加」で登録してください。
               </>
             ) : '条件を選んで「自動セット」を押すと、ここに提案が表示されます。'}
           </p>
@@ -89,7 +98,7 @@ export function SetTab({ discs }: { discs: Disc[] }) {
       <section className="panel side">
         <h2>ディスク{slot}の詳細</h2>
         {current ? <DiscCard disc={current} cond={result?.cond} /> : (
-          <p className="note">{chosen ? 'この部位のディスクを所持していません。' : '提案が出ると、選んだディスクの中身を表示します。'}</p>
+          <p className="note">{chosen ? emptyReason(result?.cond.mains[slot]) : '提案が出ると、選んだディスクの中身を表示します。'}</p>
         )}
         {chosen && result && (
           <>
@@ -130,6 +139,10 @@ function RequestRows({ req, discs, onChange }: {
     );
   });
 }
+
+/** 提案の部位が空いている理由 */
+const emptyReason = (main?: string) =>
+  main ? `メインステータスが「${main}」のディスクを所持していません。` : 'この部位のディスクを所持していません。';
 
 /** 目標ステータスの入力欄。上の行を入力すると次の行を使える */
 function TargetRows({ rows, onChange }: { rows: TargetRow[]; onChange: (i: number, patch: Partial<TargetRow>) => void }) {

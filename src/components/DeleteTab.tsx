@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { formatMain, formatSub, type Disc } from '../data/master';
 import { DiscCard, DiscIcon } from './Disc';
+import { Modal } from './Modal';
 
 interface Props {
   discs: Disc[];
@@ -52,18 +53,10 @@ export function DeleteTab({ discs, onRemove, notify }: Props) {
 
 /** 削除確認モーダル */
 function ConfirmModal({ targets, onOk, onClose }: { targets: Disc[]; onOk: () => Promise<void>; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  // 誤って削除しないよう、最初は「キャンセル」を選んでおく
   const cancel = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    const el = dialog.current;
-    el?.showModal();
-    // 誤って削除しないよう、最初は「キャンセル」を選んでおく
-    cancel.current?.focus();
-    return () => el?.close();
-  }, []);
 
   const ok = async () => {
     setBusy(true);
@@ -79,30 +72,24 @@ function ConfirmModal({ targets, onOk, onClose }: { targets: Disc[]; onOk: () =>
   const close = () => { if (!busy) onClose(); };
 
   return (
-    <dialog ref={dialog} aria-labelledby="confirm-title"
-      // Escキーで閉じる操作。開閉はReact側で管理する
-      onCancel={(e) => { e.preventDefault(); close(); }}
-      // モーダルの外側(背景)を押したら閉じる
-      onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div className="modal">
-        <h2 id="confirm-title">{targets.length}枚のディスクを削除しますか?</h2>
-        <ul tabIndex={0} aria-label="削除するディスク">
-          {targets.map((d) => (
-            <li key={d.id}>
-              <DiscIcon set={d.set} slot={d.slot} />
-              <div>
-                <b>{d.set}</b>{d.main} {formatMain(d.main)}
-                <small>{d.subs.map((s) => `${s.stat} ${formatSub(s)}`).join('、')}</small>
-              </div>
-            </li>
-          ))}
-        </ul>
-        {failed && <p className="warn" role="alert">削除できませんでした。通信状態を確認して、もう一度押してください。</p>}
-        <div className="modal-actions">
-          <button type="button" className="primary" disabled={busy || !targets.length} onClick={ok}>{busy ? '削除中…' : 'OK'}</button>
-          <button type="button" className="secondary" ref={cancel} disabled={busy} onClick={close}>キャンセル</button>
-        </div>
+    <Modal titleId="confirm-title" focus={cancel} onClose={close}>
+      <h2 id="confirm-title">{targets.length}枚のディスクを削除しますか?</h2>
+      <ul tabIndex={0} aria-label="削除するディスク">
+        {targets.map((d) => (
+          <li key={d.id}>
+            <DiscIcon set={d.set} slot={d.slot} />
+            <div>
+              <b>{d.set}</b>{d.main} {formatMain(d.main)}
+              <small>{d.subs.map((s) => `${s.stat} ${formatSub(s)}`).join('、')}</small>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {failed && <p className="warn" role="alert">削除できませんでした。通信状態を確認して、もう一度押してください。</p>}
+      <div className="modal-actions">
+        <button type="button" className="primary" disabled={busy || !targets.length} onClick={ok}>{busy ? '削除中…' : 'OK'}</button>
+        <button type="button" className="secondary" ref={cancel} disabled={busy} onClick={close}>キャンセル</button>
       </div>
-    </dialog>
+    </Modal>
   );
 }

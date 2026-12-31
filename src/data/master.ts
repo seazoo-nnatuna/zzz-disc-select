@@ -87,6 +87,14 @@ export const MAX_PRIORITY = 6;
 /** 目標ステータスを設定できる数 */
 export const MAX_TARGET = 3;
 
+/** 自動セットでメインステータスを指定できる部位(1〜3番は固定なので対象外) */
+export const MAIN_SLOTS = [4, 5, 6] as const;
+
+/** 種類・部位・メイン・サブ・ヒット数がすべて同じディスクかどうか。サブの並び順は問わない */
+export const isSameDisc = (a: NewDisc, b: NewDisc) =>
+  a.set === b.set && a.slot === b.slot && a.main === b.main && a.subs.length === b.subs.length
+  && a.subs.every((s) => b.subs.some((x) => x.stat === s.stat && x.hits === s.hits));
+
 // 初期4枠+強化5回なので、1枚の合計は9ヒット、1枠は6ヒットが上限
 export const MAX_HITS = 9;
 export const MAX_HITS_ONE = 6;

@@ -121,6 +121,7 @@ dialog::backdrop { background: #000000b8; }
 .modal li b, .modal li small { display: block; }
 .modal li small { font-size: 13px; color: var(--sub); }
 .modal-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+.modal-actions.single { grid-template-columns: 1fr; }
 .secondary { min-height: 50px; border: 2px solid #77777f; border-radius: 25px; background: transparent; font-weight: 800; font-size: 17px; }
 .secondary:hover { border-color: var(--text); }
 

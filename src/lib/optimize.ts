@@ -1,10 +1,12 @@
-import { MAIN_VALUE, MAX_PRIORITY, MAX_TARGET, SLOTS, SUB_VALUE, type Disc } from '../data/master';
+import { MAIN_VALUE, MAX_PRIORITY, MAX_TARGET, SLOTS, SUB_VALUE, type Disc, type Slot } from '../data/master';
 
 export interface SetRequest { set: string; n: number }
 /** 目標ステータス。required は「必須」のチェック */
 export interface Target { stat: string; value: number; required: boolean }
+/** 部位ごとに指定したメインステータス。空文字は指定なし */
+export type MainRequest = Partial<Record<Slot, string>>;
 /** 自動セットの条件。priorities は優先度1から順に並べる */
-export interface Condition { req: SetRequest[]; targets: Target[]; priorities: string[] }
+export interface Condition { req: SetRequest[]; mains: MainRequest; targets: Target[]; priorities: string[] }
 
 export const isPriority = (stat: string, cond?: Condition) => !!cond && cond.priorities.includes(stat);
 
@@ -58,7 +60,7 @@ function prune(states: State[]): State[] {
 
 /**
  * 条件を満たす最良の6枚を返す。満たせないときは null。
- * 所持していない部位は null になる。
+ * 所持していない部位と、指定したメインステータスのディスクがない部位は null になる。
  * 比べる順は「必須の目標 → 優先ステータス → 必須でない目標 → 合計ヒット数」。
  */
 export function optimize(discs: Disc[], cond: Condition): (Disc | null)[] | null {
@@ -92,7 +94,8 @@ export function optimize(discs: Disc[], cond: Condition): (Disc | null)[] | null
   // 部位を1つずつ増やし、見込みのない組み合わせを捨てながら調べる
   let states = [empty];
   SLOTS.forEach((slot, i) => {
-    const list = prune(discs.filter((d) => d.slot === slot).map(toState));
+    const main = cond.mains[slot];
+    const list = prune(discs.filter((d) => d.slot === slot && (!main || d.main === main)).map(toState));
     const rest = SLOTS.length - i - 1;
     states = prune(states.flatMap((s) => (list.length ? list : [empty]).map((d) => add(s, d)))
       // 残りの部位をすべて使っても枚数が足りないものは外す

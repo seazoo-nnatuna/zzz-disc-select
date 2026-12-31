@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
-  formatMain, MAIN_BY_SLOT, MAX_HITS, MAX_HITS_ONE, SETS, SLOTS, slotLabel, SUB_VALUE,
+  formatMain, formatSub, isSameDisc, MAIN_BY_SLOT, MAX_HITS, MAX_HITS_ONE, SETS, SLOTS, slotLabel, SUB_VALUE,
   type Disc, type NewDisc, type Slot, type SubStat,
 } from '../data/master';
-import { DiscCard, Ring } from './Disc';
+import { DiscCard, DiscIcon, Ring } from './Disc';
+import { Modal } from './Modal';
 import { Select, SelectField, toOptions } from './Select';
 
 interface Form { set: string; slot: Slot | ''; main: string; subs: SubStat[] }
@@ -31,6 +32,8 @@ interface Props {
 export function AddTab({ discs, onAdd, notify }: Props) {
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  /** 登録済みのディスク。値があるときに登録済モーダルを表示する */
+  const [registered, setRegistered] = useState<Disc | null>(null);
   const [lastId, setLastId] = useState<number | null>(null);
 
   const mains = form.slot ? MAIN_BY_SLOT[form.slot] : [];
@@ -43,9 +46,15 @@ export function AddTab({ discs, onAdd, notify }: Props) {
 
   const save = async () => {
     if (!form.set || !form.slot || !form.main) return;
+    const disc: NewDisc = { set: form.set, slot: form.slot, main: form.main, subs: form.subs.filter((s) => s.stat) };
+    const same = discs.find((d) => isSameDisc(d, disc));
+    if (same) {
+      setRegistered(same);
+      return;
+    }
     setSaving(true);
     try {
-      const saved = await onAdd({ set: form.set, slot: form.slot, main: form.main, subs: form.subs.filter((s) => s.stat) });
+      const saved = await onAdd(disc);
       setLastId(saved.id);
       setForm(emptyForm());
       notify(`${saved.set}(${slotLabel(saved.slot)})を保存しました`);
@@ -116,6 +125,29 @@ export function AddTab({ discs, onAdd, notify }: Props) {
           ? <div className="cards">{list.map((d) => <DiscCard key={d.id} disc={d} isNew={d.id === lastId} />)}</div>
           : <p className="empty">保存したディスクがここに表示されます。</p>}
       </section>
+      {registered && <RegisteredModal disc={registered} onClose={() => setRegistered(null)} />}
     </div>
+  );
+}
+
+/** 登録済モーダル。入力内容は残すので、閉じたあとに直して保存できる */
+function RegisteredModal({ disc, onClose }: { disc: Disc; onClose: () => void }) {
+  const ok = useRef<HTMLButtonElement>(null);
+  return (
+    <Modal titleId="registered-title" focus={ok} onClose={onClose}>
+      <h2 id="registered-title">このディスクは既に登録済</h2>
+      <ul>
+        <li>
+          <DiscIcon set={disc.set} slot={disc.slot} />
+          <div>
+            <b>{disc.set}</b>{disc.main} {formatMain(disc.main)}
+            <small>{disc.subs.map((s) => `${s.stat} ${formatSub(s)}`).join('、')}</small>
+          </div>
+        </li>
+      </ul>
+      <div className="modal-actions single">
+        <button type="button" className="primary" ref={ok} onClick={onClose}>OK</button>
+      </div>
+    </Modal>
   );
 }

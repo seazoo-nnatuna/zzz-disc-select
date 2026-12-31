@@ -8,8 +8,8 @@ import {
 let id = 0;
 const disc = (set: string, slot: Slot, hits = 1, stat = '会心率', main = MAIN_BY_SLOT[slot][0]): Disc =>
   ({ id: ++id, set, slot, main, subs: [{ stat, hits }] });
-const cond = (req: Condition['req'], priorities = ['会心率'], targets: Target[] = []): Condition =>
-  ({ req, targets, priorities });
+const cond = (req: Condition['req'], priorities = ['会心率'], targets: Target[] = [], mains: Condition['mains'] = {}): Condition =>
+  ({ req, mains, targets, priorities });
 const count = (r: (Disc | null)[] | null, set: string) => r?.filter((d) => d?.set === set).length;
 
 describe('自動セット', () => {
@@ -80,6 +80,25 @@ describe('優先ステータスの整理', () => {
   });
   it('途中の空欄を詰めて6枠にそろえる', () => {
     expect(normalizePriorities(['会心率', '', '貫通率'])).toEqual(['会心率', '貫通率', '', '', '', '']);
+  });
+});
+
+describe('メインステータス指定', () => {
+  const req = [{ set: 'A', n: 2 }];
+  const rate = disc('A', 4, 1, 'HP', '会心率');
+  const damage = disc('A', 4, 6, 'HP', '会心ダメージ');
+  const discs = [disc('A', 1), disc('A', 2), rate, damage];
+
+  it('優先ステータスや必須の目標より、指定したメインステータスを守る', () => {
+    const must = [{ stat: '会心ダメージ', value: 48, required: true }];
+    expect(optimize(discs, cond(req, ['会心ダメージ'], must, { 4: '会心率' }))?.[3]).toBe(rate);
+  });
+  it('指定なしなら、優先ステータスで選ぶ', () => {
+    expect(optimize(discs, cond(req, ['会心ダメージ'], [], { 4: '' }))?.[3]).toBe(damage);
+  });
+  it('指定したディスクがない部位は空にし、枚数が足りなければ null を返す', () => {
+    expect(optimize(discs, cond(req, [], [], { 4: '異常マスタリー' }))?.[3]).toBeNull();
+    expect(optimize(discs, cond([{ set: 'A', n: 4 }], [], [], { 4: '異常マスタリー' }))).toBeNull();
   });
 });
 
