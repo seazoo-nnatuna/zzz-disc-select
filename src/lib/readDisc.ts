@@ -118,10 +118,10 @@ async function readLines(image: Blob): Promise<TextLine[]> {
   const isText = (x: number, y: number) => src.data[y * src.width + x] > TEXT_BRIGHTNESS;
   const inRow = (y: number) => { for (let x = 0; x < src.width; x++) if (isText(x, y)) return true; return false; };
 
-  const read = async (worker: Worker, x: Range, y: Range) => {
+  // 文字の大きさで結果が変わるため、何通りかの高さで読む
+  const read = async (worker: Worker, x: Range, y: Range, heights = [28, 44]) => {
     const texts: string[] = [];
-    // 文字の大きさで結果が変わるため、2通りで読む
-    for (const h of [28, 44]) texts.push((await worker.recognize(crop(src, x, y, h))).data.text.trim());
+    for (const h of heights) texts.push((await worker.recognize(crop(src, x, y, h))).data.text.trim());
     return texts;
   };
 
@@ -168,7 +168,8 @@ async function readLines(image: Blob): Promise<TextLine[]> {
       }
     }
     await jpn.setParameters({ tessedit_char_whitelist: split ? STAT_CHARS : SET_CHARS });
-    const names = await read(jpn, name, y);
+    // 「貫通率」「貫通値」は、ゲームの書体だと小さめの高さでしか読めない
+    const names = await read(jpn, name, y, [20, 28, 44]);
     // ディスク名の行は、後ろの「[6]」を数字用の設定でも読む
     if (!split) names.push(...await read(eng, name, y), ...await read(eng, { from: Math.max(name.from, name.to - h * 2), to: name.to }, y));
     lines.push({ names, plus, values, length: size(name) / h });

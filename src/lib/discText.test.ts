@@ -23,6 +23,33 @@ describe('画像の文字からディスクの情報を作る', () => {
       subs: [{ stat: '会心率', hits: 3 }, { stat: '攻撃力(割合)', hits: 2 }, { stat: '攻撃力', hits: 1 }, { stat: '会心ダメージ', hits: 3 }],
     });
   });
+  // 「貫通」をまったく読めなかった実際の画像の読み取り結果
+  const jazz = [
+    head('スイコグ・ジャズ', '10[5]', '[5]'),
+    stat('', 5.42, '[] 7'),
+    stat('', 3.22, '24%'),
+    stat('', 3.22, '18', '+1'),
+    stat('異常スリー', 7.29, '18', '+1'),
+    stat('会', 3.22, '4.8%', '+1'),
+    stat('攻撃', 3.04, '6%', '+1'),
+  ];
+  it('メインステータスの名前を読めなくても、部位・数値・名前の長さから特定する', () => {
+    expect(parseDisc(jazz)).toEqual({
+      set: 'スイング・ジャズ', slot: 5, main: '貫通率', warnings: [],
+      subs: [{ stat: '貫通値', hits: 2 }, { stat: '異常マスタリー', hits: 2 }, { stat: '会心率', hits: 2 }, { stat: '攻撃力(割合)', hits: 2 }],
+    });
+  });
+  it('メインの行がないとき、サブステータスをメインと取り違えない', () => {
+    const result = parseDisc([...jazz.slice(0, 2), ...jazz.slice(3)]);
+    expect(result).toMatchObject({ slot: 5, main: '' });
+    expect(result?.subs).toHaveLength(4);
+    expect(result?.warnings).toEqual(['メインステータスを読み取れませんでした。']);
+  });
+  it('読めた部位とメインステータスが合わなければ、直したことを知らせる', () => {
+    const result = parseDisc([head('大山を統べる者', '[5]'), ...sample.slice(1)]);
+    expect(result).toMatchObject({ slot: 6, main: 'エネルギー自動回復' });
+    expect(result?.warnings).toHaveLength(1);
+  });
   it('部位を読めなくても、メインステータスから分かれば補う', () => {
     expect(parseDisc([head('大山を統べる者'), ...sample.slice(1)])?.slot).toBe(6);
   });

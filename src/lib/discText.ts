@@ -53,18 +53,21 @@ interface Choice { stat: string; hits: number; valueOk: boolean; near: number }
 const nameLength = (stat: string) => (stat.startsWith('HP') ? 1.5 : shownName(stat).length);
 
 /**
- * 名前を使わずに、数値・強化回数・名前の長さがすべて合うサブステータスを探す。
- * 1ヒットの値と名前の長さの組み合わせはステータスごとに違うため、そろえば1つに決まる
+ * 名前を使わずに、数値と名前の長さが合うステータスを探す。サブステータスでは強化回数も使う。
+ * 数値と長さの組み合わせはステータスごとにほぼ違うため、そろえば1つに決まる
  */
-function chooseByValue(line: TextLine, stats: string[], plus: number | null): Choice | null {
+function chooseByValue(line: TextLine, stats: string[], valueOf: (stat: string) => number, plus: number | null): Choice | null {
   if (plus === null || !line.values) return null;
   const { values } = line;
+  const gap = (stat: string) => Math.abs(line.length - nameLength(stat));
   const found = stats.filter((stat) => {
-    const expected = formatStat(stat, SUB_VALUE[stat] * (plus + 1));
+    const expected = formatStat(stat, valueOf(stat) * (plus + 1));
     return sameValue(values, expected) && values.some((v) => v.includes('%')) === expected.includes('%')
-      && Math.abs(line.length - nameLength(stat)) <= nameLength(stat) * 0.25;
-  });
-  return found.length === 1 ? { stat: found[0], hits: plus + 1, valueOk: true, near: 0 } : null;
+      && gap(stat) <= nameLength(stat) * 0.25;
+  }).sort((x, y) => gap(x) - gap(y));
+  // 長さの近い候補がほかにもあるときは、決めつけない
+  const sure = found.length === 1 || (found.length > 1 && gap(found[1]) - gap(found[0]) >= 0.4);
+  return sure ? { stat: found[0], hits: plus + 1, valueOk: true, near: 0 } : null;
 }
 
 /** 行に最も近いステータスを選ぶ。近い候補がなければ null */
@@ -106,15 +109,24 @@ function chooseSet(lines: TextLine[]) {
 /** 読み取った行をディスクの情報に変換する。ディスクの画像でなければ null */
 export function parseDisc(lines: TextLine[]): ReadResult | null {
   const allMains = Object.keys(MAIN_VALUE);
-  const allStats = [...new Set([...allMains, ...Object.keys(SUB_VALUE)])];
-  const hasValue = (l: TextLine) => !!l.values?.some((v) => digits(v));
-  const isStat = (l: TextLine) => hasValue(l) && allStats.some((s) => nearest(l.names, shownName(s)) >= 0.3);
+  const allSubs = Object.keys(SUB_VALUE);
+  const allStats = [...new Set([...allMains, ...allSubs])];
+  const mainValue = (stat: string) => MAIN_VALUE[stat];
+  const subValue = (stat: string) => SUB_VALUE[stat];
+  const isStat = (l: TextLine) => !!l.values?.some((v) => digits(v)) && (
+    allStats.some((s) => nearest(l.names, shownName(s)) >= 0.3)
+    || allMains.some((s) => chooseByValue(l, [s], mainValue, 0)) || l.plus !== null);
   const first = lines.findIndex(isStat);
   if (first < 0) return null;
   const heads = lines.slice(0, first);
-  const mainLine = lines[first];
+  // メインステータスに強化回数は付かない。最初の行がサブステータスなら、メインの行は読めていない
+  // メインの「24%」とサブの「2.4%」を取り違えないよう、小数点まで一致するかで見分ける
+  const asSub = chooseByValue(lines[first], allSubs, subValue, 0);
+  const isSub = lines[first].plus !== null || (asSub !== null && lines[first].values!
+    .some((v) => parseFloat(v.replace(/,/g, '')) === SUB_VALUE[asSub.stat]));
+  const mainLine = isSub ? null : lines[first];
   // 名前や数値を読めない行も残す。抜けたことに気付けるようにするため
-  const subLines = lines.slice(first + 1).filter((l) => l.values);
+  const subLines = lines.slice(mainLine ? first + 1 : first).filter((l) => l.values);
   const warnings: string[] = [];
 
   const set = chooseSet(heads);
@@ -123,18 +135,24 @@ export function parseDisc(lines: TextLine[]): ReadResult | null {
   // 部位はディスク名の後ろの「[6]」から読む
   const bracket = heads.flatMap((l) => l.names).map((n) => /\[([1-6])\]?/.exec(n)?.[1]).find(Boolean);
   let slot = (Number(bracket) || '') as Slot | '';
-  const pickMain = (stats: string[]) => chooseStat(mainLine, stats, (s) => MAIN_VALUE[s], 1, null);
-  const any = pickMain(allMains);
-  if (any && !(slot && MAIN_BY_SLOT[slot].includes(any.stat))) {
-    // 部位を読めないか、メインステータスと合わないときは、メインステータスから決める
-    const slots = SLOTS.filter((s) => MAIN_BY_SLOT[s].includes(any.stat));
-    if (slots.length === 1) [slot] = slots;
-    else slot = '';
+  const pickMain = (stats: string[]) => (mainLine ? chooseStat(mainLine, stats, mainValue, 1, null) : null);
+  let main = slot ? pickMain(MAIN_BY_SLOT[slot]) : null;
+  if (!main?.valueOk) {
+    // 部位を読めないか、その部位のメインステータスと合わないときは、メインステータスから部位を決める
+    const any = pickMain(allMains);
+    const slots = any?.valueOk ? SLOTS.filter((s) => MAIN_BY_SLOT[s].includes(any.stat)) : [];
+    if (slots.length === 1) {
+      if (slot) warnings.push(`部位を確認してください。画像では「${slot}」と読めましたが、メインステータスに合わせました。`);
+      [slot] = slots;
+      main = any;
+    } else if (slot && mainLine && !(main && main.near >= 0.75)) {
+      // 名前をはっきり読めないときは、数値と名前の長さで決める
+      main = chooseByValue(mainLine, MAIN_BY_SLOT[slot], mainValue, 0) ?? main;
+    }
   }
   if (!slot) warnings.push('部位を読み取れませんでした。');
-  const main = slot ? pickMain(MAIN_BY_SLOT[slot]) : any;
   // 部位が決まらないとメインステータスを選べないため、警告は部位の分だけ出す
-  if (slot && !main) warnings.push('メインステータスを読み取れませんでした。');
+  else if (!main) warnings.push('メインステータスを読み取れませんでした。');
   if (main && !main.valueOk) warnings.push('メインステータスの数値がS級・Lv.15の値と違います。このツールではS級・Lv.15として計算します。');
 
   const subs: SubStat[] = [];
@@ -143,10 +161,10 @@ export function parseDisc(lines: TextLine[]): ReadResult | null {
     // 「+2」の表示がなければ強化なし。表示があるのに読めなければ null
     const plus = line.plus ? (read ? Number(read) : null) : 0;
     const used = [main?.stat, ...subs.map((s) => s.stat)];
-    const stats = Object.keys(SUB_VALUE).filter((s) => !used.includes(s));
-    const named = chooseStat(line, stats, (s) => SUB_VALUE[s], MAX_HITS_ONE, plus);
+    const stats = allSubs.filter((s) => !used.includes(s));
+    const named = chooseStat(line, stats, subValue, MAX_HITS_ONE, plus);
     // 名前がはっきり読めず、数値とも合わないときは、名前以外の手がかりで決める
-    const sub = named && (named.valueOk || named.near >= 0.75) ? named : chooseByValue(line, stats, plus) ?? named;
+    const sub = named && (named.valueOk || named.near >= 0.75) ? named : chooseByValue(line, stats, subValue, plus) ?? named;
     if (!sub) {
       warnings.push(`サブステータス${i + 1}を読み取れませんでした。`);
       return;
