@@ -32,10 +32,23 @@ describe('画像の文字からディスクの情報を作る', () => {
     expect(result?.warnings).toContain('部位を読み取れませんでした。');
   });
   it('名前を読めない行や足りない行があれば知らせる', () => {
-    const unread = parseDisc([...sample.slice(0, 3), stat('', 3, '7.2%', '+2'), ...sample.slice(4)]);
+    const unread = parseDisc([...sample.slice(0, 3), stat('', 3, '7.8%', '+2'), ...sample.slice(4)]);
     expect(unread?.subs).toHaveLength(3);
     expect(unread?.warnings).toEqual(['サブステータス1を読み取れませんでした。']);
     expect(parseDisc(sample.slice(0, 6))?.warnings).toEqual(['サブステータスが3つしか見つかりませんでした。']);
+  });
+  it('名前を読み違えても、数値・強化回数・名前の長さから特定する', () => {
+    const result = parseDisc([...sample.slice(0, 3),
+      stat('攻通値', 3.1, '27', '+2'), stat('', 7, '9'), stat('', 3.1, '4.8%', '+1'), stat('', 6.2, '4.8%')]);
+    expect(result?.subs).toEqual([
+      { stat: '貫通値', hits: 3 }, { stat: '異常マスタリー', hits: 1 }, { stat: '会心率', hits: 2 }, { stat: '会心ダメージ', hits: 1 },
+    ]);
+    expect(result?.warnings).toEqual([]);
+  });
+  it('数値を読めない行も捨てず、名前が分かれば入力して知らせる', () => {
+    const result = parseDisc([...sample.slice(0, 6), stat('貫通値', 3, '')]);
+    expect(result?.subs[3]).toEqual({ stat: '貫通値', hits: 1 });
+    expect(result?.warnings).toHaveLength(1);
   });
   it('数値と強化回数が合わなければ知らせる', () => {
     const result = parseDisc([...sample.slice(0, 3), stat('会心率', 3, '7.8%', '+2'), ...sample.slice(4)]);

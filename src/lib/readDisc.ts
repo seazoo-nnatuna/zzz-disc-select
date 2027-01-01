@@ -78,8 +78,8 @@ async function loadBright(image: Blob): Promise<Bright> {
 // これより明るい画素を文字とみなす。灰色の見出し(「メインステータス」など)は対象外になる
 const TEXT_BRIGHTNESS = 165;
 
-/** 指定した範囲を、白地に黒文字の画像にして切り出す */
-function crop(src: Bright, x: Range, y: Range, textHeight: number) {
+/** 指定した範囲を、白地に黒文字の画像にして切り出す。repeat を指定すると、同じものを横に並べる */
+function crop(src: Bright, x: Range, y: Range, textHeight: number, repeat = 1) {
   const part = document.createElement('canvas');
   part.width = size(x);
   part.height = size(y);
@@ -99,13 +99,15 @@ function crop(src: Bright, x: Range, y: Range, textHeight: number) {
   const margin = 20;
   const canvas = document.createElement('canvas');
   const scale = textHeight / part.height;
-  canvas.width = Math.round(part.width * scale) + margin * 2;
+  const width = Math.round(part.width * scale);
+  const step = width + Math.round(textHeight * 0.15);
+  canvas.width = step * (repeat - 1) + width + margin * 2;
   canvas.height = textHeight + margin * 2;
   const context = canvas.getContext('2d')!;
   context.fillStyle = '#fff';
   context.fillRect(0, 0, canvas.width, canvas.height);
   context.imageSmoothingQuality = 'high';
-  context.drawImage(part, margin, margin, canvas.width - margin * 2, textHeight);
+  for (let i = 0; i < repeat; i++) context.drawImage(part, margin + step * i, margin, width, textHeight);
   return canvas;
 }
 
@@ -121,6 +123,19 @@ async function readLines(image: Blob): Promise<TextLine[]> {
     // 文字の大きさで結果が変わるため、2通りで読む
     for (const h of [28, 44]) texts.push((await worker.recognize(crop(src, x, y, h))).data.text.trim());
     return texts;
+  };
+
+  /** 1文字だけの数字を読む。1文字では認識に失敗しやすいため、並べてから読み、いちばん多い数字を選ぶ */
+  const readDigit = async (x: Range, y: Range) => {
+    const count = new Map<string, number>();
+    for (const h of [28, 44]) {
+      const { text } = (await eng.recognize(crop(src, x, y, h, 4))).data;
+      for (const d of text.match(/\d/g) ?? []) count.set(d, (count.get(d) ?? 0) + 1);
+    }
+    const digit = [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+    // S級で%の付かない1桁の値は、貫通値と異常マスタリーの「9」だけ。それ以外は読み間違いとみなす
+    // 6と3はA級・B級の値なので、そのまま返して数値が違うことを知らせる
+    return ['6', '3'].includes(digit) ? [digit] : ['9'];
   };
 
   const lines: TextLine[] = [];
@@ -142,7 +157,8 @@ async function readLines(image: Blob): Promise<TextLine[]> {
     let plus: string[] | null = null;
     let values: string[] | null = null;
     if (split) {
-      values = await read(eng, { from: parts[split].from, to: parts.at(-1)!.to }, y);
+      const value: Range = { from: parts[split].from, to: parts.at(-1)!.to };
+      values = size(value) < h * 0.9 ? await readDigit(value, y) : await read(eng, value, y);
       if (left.length > 1 && size(last) < h * 2.5) {
         const texts = await read(eng, last, y);
         if (texts.some((t) => /\d/.test(t))) {

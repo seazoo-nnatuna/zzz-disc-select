@@ -47,7 +47,25 @@ const sameValue = (values: string[], expected: string) => values.some((v) => {
 /** ゲーム画面での表示名。割合かどうかは名前に出ず、数値の%で見分ける */
 const shownName = (stat: string) => stat.replace('(割合)', '');
 
-interface Choice { stat: string; hits: number; valueOk: boolean; name: number }
+interface Choice { stat: string; hits: number; valueOk: boolean; near: number }
+
+/** 名前の文字数。HPは英字で幅が狭い */
+const nameLength = (stat: string) => (stat.startsWith('HP') ? 1.5 : shownName(stat).length);
+
+/**
+ * 名前を使わずに、数値・強化回数・名前の長さがすべて合うサブステータスを探す。
+ * 1ヒットの値と名前の長さの組み合わせはステータスごとに違うため、そろえば1つに決まる
+ */
+function chooseByValue(line: TextLine, stats: string[], plus: number | null): Choice | null {
+  if (plus === null || !line.values) return null;
+  const { values } = line;
+  const found = stats.filter((stat) => {
+    const expected = formatStat(stat, SUB_VALUE[stat] * (plus + 1));
+    return sameValue(values, expected) && values.some((v) => v.includes('%')) === expected.includes('%')
+      && Math.abs(line.length - nameLength(stat)) <= nameLength(stat) * 0.25;
+  });
+  return found.length === 1 ? { stat: found[0], hits: plus + 1, valueOk: true, near: 0 } : null;
+}
 
 /** 行に最も近いステータスを選ぶ。近い候補がなければ null */
 function chooseStat(line: TextLine, stats: string[], valueOf: (stat: string) => number, maxHits: number, plus: number | null): Choice | null {
@@ -59,7 +77,7 @@ function chooseStat(line: TextLine, stats: string[], valueOf: (stat: string) => 
     const shown = shownName(stat);
     const near = nearest(line.names, shown);
     if (near < 0.3) continue;
-    const length = shown === 'HP' ? 1.5 : shown.length;
+    const length = nameLength(stat);
     // 文字を読み落としていても、名前の長さから見分ける
     const name = near - 0.2 * Math.min(1, Math.abs(line.length - length) / length);
     for (let hits = 1; hits <= maxHits; hits++) {
@@ -68,7 +86,7 @@ function chooseStat(line: TextLine, stats: string[], valueOf: (stat: string) => 
       const score = name * 2 + (valueOk ? 0.6 : 0) + (percent === expected.includes('%') ? 0.3 : 0) + (plus === hits - 1 ? 0.3 : 0);
       if (!best || score > best.score) {
         if (best && shownName(best.stat) !== shown) rival = Math.max(rival, best.score);
-        best = { stat, hits, valueOk, name, score };
+        best = { stat, hits, valueOk, near, score };
       } else if (shownName(best.stat) !== shown) rival = Math.max(rival, score);
     }
   }
@@ -95,8 +113,8 @@ export function parseDisc(lines: TextLine[]): ReadResult | null {
   if (first < 0) return null;
   const heads = lines.slice(0, first);
   const mainLine = lines[first];
-  // 名前を読めない行も、数値があれば残す。抜けたことに気付けるようにするため
-  const subLines = lines.slice(first + 1).filter(hasValue);
+  // 名前や数値を読めない行も残す。抜けたことに気付けるようにするため
+  const subLines = lines.slice(first + 1).filter((l) => l.values);
   const warnings: string[] = [];
 
   const set = chooseSet(heads);
@@ -125,7 +143,10 @@ export function parseDisc(lines: TextLine[]): ReadResult | null {
     // 「+2」の表示がなければ強化なし。表示があるのに読めなければ null
     const plus = line.plus ? (read ? Number(read) : null) : 0;
     const used = [main?.stat, ...subs.map((s) => s.stat)];
-    const sub = chooseStat(line, Object.keys(SUB_VALUE).filter((s) => !used.includes(s)), (s) => SUB_VALUE[s], MAX_HITS_ONE, plus);
+    const stats = Object.keys(SUB_VALUE).filter((s) => !used.includes(s));
+    const named = chooseStat(line, stats, (s) => SUB_VALUE[s], MAX_HITS_ONE, plus);
+    // 名前がはっきり読めず、数値とも合わないときは、名前以外の手がかりで決める
+    const sub = named && (named.valueOk || named.near >= 0.75) ? named : chooseByValue(line, stats, plus) ?? named;
     if (!sub) {
       warnings.push(`サブステータス${i + 1}を読み取れませんでした。`);
       return;
